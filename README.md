@@ -1,5 +1,9 @@
 # WorkBuddyPool
 
+[![CI](https://github.com/smdcxg/workbuddy-pool/actions/workflows/ci.yml/badge.svg)](https://github.com/smdcxg/workbuddy-pool/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/smdcxg/workbuddy-pool?display_name=tag)](https://github.com/smdcxg/workbuddy-pool/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 统一号池客户端：把 **WorkBuddy / Qoder / Trae CN** 的账号集中到本机，提供一个合并后的 OpenAI 兼容网关。
 
 > **本项目仅供个人学习、技术研究与本地实验使用。** 请勿用于商业运营、账号交易、批量注册或任何违反第三方服务条款的用途。
@@ -27,12 +31,25 @@
 | [参与贡献](docs/CONTRIBUTING.md) | 开发环境、代码风格、测试与提交流程 |
 | [安全说明](SECURITY.md) | 敏感数据位置、使用建议与漏洞上报 |
 
+## 下载与安装
+
+从 [Releases](https://github.com/smdcxg/workbuddy-pool/releases) 下载最新版本：
+
+| 平台 | 文件 | 说明 |
+| --- | --- | --- |
+| Windows | `WorkBuddyPool-v*-windows-amd64.zip` | 解压后运行 `WorkBuddyPool.exe`，需要 WebView2 Runtime |
+| Linux | `wb-gateway-v*-linux-amd64.tar.gz` | 无界面网关，仅支持 WorkBuddy，见 [服务端部署](docs/SERVER.md) |
+
+每个 Release 附带 `SHA256SUMS.txt`，可用 `sha256sum -c` 或 `certutil -hashfile` 校验。
+
+> 仓库不提交二进制文件，正式产物由 GitHub Actions 在打 tag 时构建。
+
 ## 快速开始
 
-要求：Windows、Go 1.24+、Node.js 20+、[Wails v2](https://wails.io/) 2.10.x。
+从源码运行需要：Windows、Go 1.24+、Node.js 20+、[Wails v2](https://wails.io/) 2.10.x。
 
 ```bash
-git clone <your-repo-url> workbuddy-pool
+git clone https://github.com/smdcxg/workbuddy-pool.git
 cd workbuddy-pool
 wails dev          # 开发模式（自动安装/构建前端）
 wails build        # 产物在 build/bin/WorkBuddyPool.exe
@@ -62,6 +79,19 @@ go test ./...
 ```bash
 go test ./core/...
 ```
+
+`go vet ./...` 和 `go test ./...` 会校验嵌入的 `frontend/dist`，因此需要先构建前端。
+
+## 发布
+
+打 tag 会自动构建并发布 Release：
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+工作流会生成 Windows 客户端 zip、Linux 网关 tar.gz 和 `SHA256SUMS.txt`，并自动生成 Release Notes。也可以在 Actions 页面手动触发 `Release` 并填写已存在的 tag。
 
 ## 运行数据
 

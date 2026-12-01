@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全问题
+    url: https://github.com/smdcxg/workbuddy-pool/security/advisories/new
+    about: 请私下报告漏洞，不要公开提 Issue。详见 SECURITY.md。
+  - name: 使用问题
+    url: https://github.com/smdcxg/workbuddy-pool/blob/main/docs/FAQ.md
+    about: 先查常见问题，构建、导入、代理、取号、积分和网关问题大多已有说明。

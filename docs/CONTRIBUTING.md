@@ -19,7 +19,7 @@
 - WebView2 Runtime（Windows 10/11 通常已内置）
 
 ```bash
-git clone <your-fork-url> workbuddy-pool
+git clone https://github.com/smdcxg/workbuddy-pool.git workbuddy-pool
 cd workbuddy-pool
 cd frontend && npm ci && cd ..
 wails dev
@@ -57,6 +57,22 @@ go test ./...
 
 ```bash
 go test ./core/...
+```
+
+`go vet ./...` 与 `go test ./...` 会校验嵌入的 `frontend/dist`，未构建前端时会报 `pattern all:frontend/dist: no matching files found`。
+
+## CI 与发布
+
+- `.github/workflows/ci.yml`：push 到 `main`、提交 PR 或手动触发时运行。三个任务：Windows 上 `go vet` + `go test ./core/...`，Windows 打包 exe，Linux 构建 `wb-gateway`。
+- `.github/workflows/release.yml`：推送 `v*` tag 或手动触发时构建并发布 Release（Windows zip、Linux tar.gz、`SHA256SUMS.txt`）。
+- `.github/dependabot.yml`：每月检查 Go、npm 和 Actions 依赖更新。
+
+本地复现 CI 的关键命令：
+
+```bash
+cd frontend && npm ci && npm run build && cd ..
+go vet ./...
+go test ./core/... -count=1
 ```
 
 新增逻辑请补充对应测试，尤其是：
