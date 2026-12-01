@@ -5,6 +5,16 @@ This project is an independent client-side integration and is not affiliated
 with WorkBuddy, Qoder, Trae, or their operators. Product names, protocols,
 prompts and trademarks belong to their respective owners.
 
+Intended use
+------------
+
+This project is provided for personal study, technical research and local
+experimentation only. It must not be used for commercial operation, account
+trading, bulk registration, paid-account resale, bypassing paid features, or
+any activity that violates the terms of service of WorkBuddy, Qoder, Trae or
+applicable law. Use only accounts you own or are explicitly authorized to use.
+You are solely responsible for any consequences of using this project.
+
 Some protocol behavior was informed by publicly available client observations
 and community projects; review the licenses of any third-party material before
 redistributing or using it commercially.
