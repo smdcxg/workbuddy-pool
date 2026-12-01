@@ -116,7 +116,23 @@ func TestMergedNativeResolvesByPinnedPlatform(t *testing.T) {
 	}
 }
 
-func TestPlatformModelsReturnReadableLabels(t *testing.T) {
+func TestModelOptionLabel(t *testing.T) {
+	cases := []struct{ value, display, want string }{
+		{"glm-5.4", "GLM 5.4", "GLM 5.4（glm-5.4）"},
+		{"glm-5.4", "glm-5.4", "glm-5.4"},
+		{"glm-5.4", "GLM-5.4", "glm-5.4"},
+		{"glm-5.4", "", "glm-5.4"},
+		{"glm-5.4", "   ", "glm-5.4"},
+	}
+	for _, c := range cases {
+		if got := modelOptionLabel(c.value, c.display); got != c.want {
+			t.Fatalf("modelOptionLabel(%q,%q)=%q, want %q", c.value, c.display, got, c.want)
+		}
+	}
+}
+
+// 下拉选项不能依赖本机 ~/.workbuddy 缓存：CI 上没有缓存时只能拿到兜底目录。
+func TestPlatformModelsReturnUsableOptions(t *testing.T) {
 	qd, err := qoder.NewManager(t.TempDir(), nil)
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
@@ -127,17 +143,18 @@ func TestPlatformModelsReturnReadableLabels(t *testing.T) {
 		if len(opts) == 0 {
 			t.Fatalf("%s 模型选项为空", platform)
 		}
-		readable := false
+		seen := map[string]bool{}
 		for _, o := range opts {
 			if o.Value == "" || o.Label == "" {
 				t.Fatalf("%s 选项缺字段: %+v", platform, o)
 			}
-			if strings.Contains(o.Label, "（") {
-				readable = true
+			if seen[o.Value] {
+				t.Fatalf("%s 选项重复: %s", platform, o.Value)
 			}
-		}
-		if !readable {
-			t.Fatalf("%s 下拉没有可读名（只有原生 ID）", platform)
+			seen[o.Value] = true
+			if !strings.Contains(o.Label, o.Value) {
+				t.Fatalf("%s 选项 %+v 的 Label 不含原生 ID", platform, o)
+			}
 		}
 	}
 }

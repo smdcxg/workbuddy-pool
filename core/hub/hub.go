@@ -847,7 +847,15 @@ func (h *Hub) Stats() (requests, errors int64, lastErr string, lastAt time.Time)
 	return h.requests, h.errors, h.lastErr, h.lastAt
 }
 
-// PlatformModels 返回某平台的原生模型 ID（用于映射界面提示）。
+// modelOptionLabel 在有可读显示名且与原生 ID 不同时拼成「显示名（原生ID）」。
+func modelOptionLabel(value, display string) string {
+	display = strings.TrimSpace(display)
+	if display == "" || strings.EqualFold(display, value) {
+		return value
+	}
+	return display + "（" + value + "）"
+}
+
 // PlatformModels 返回平台原生模型选项：Value 是原生 ID，Label 带可读名。
 func (h *Hub) PlatformModels(platform string) []ModelOption {
 	out := []ModelOption{}
@@ -858,14 +866,7 @@ func (h *Hub) PlatformModels(platform string) []ModelOption {
 			return
 		}
 		seen[strings.ToLower(value)] = true
-		display = strings.TrimSpace(display)
-		label := value
-		if display != "" && !strings.EqualFold(display, value) {
-			label = display + "（" + value + "）"
-		} else if display != "" {
-			label = display
-		}
-		out = append(out, ModelOption{Value: value, Label: label})
+		out = append(out, ModelOption{Value: value, Label: modelOptionLabel(value, display)})
 	}
 	if platform == "workbuddy" {
 		for _, m := range wb.LoadCatalog() {
