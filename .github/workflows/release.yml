@@ -18,16 +18,16 @@ jobs:
     name: Build Windows app
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: npm
@@ -49,7 +49,7 @@ jobs:
           Copy-Item README.md, LICENSE, NOTICE $stage
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/WorkBuddyPool-$tag-windows-amd64.zip"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: dist/*.zip
@@ -59,11 +59,11 @@ jobs:
     name: Build headless gateway
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -83,7 +83,7 @@ jobs:
           cp out/wb-gateway-linux-amd64 README.md LICENSE NOTICE "stage/$DIR/"
           tar -czf "dist/$DIR.tar.gz" -C stage "$DIR"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: dist/*.tar.gz
@@ -94,7 +94,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [windows, linux]
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
