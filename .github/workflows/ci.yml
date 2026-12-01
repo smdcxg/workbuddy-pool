@@ -49,7 +49,7 @@ jobs:
 
       - name: Upload test log on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: go-test-log
           path: test-output.txt
@@ -80,7 +80,7 @@ jobs:
         run: wails build -clean -trimpath -ldflags "-s -w"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: WorkBuddyPool-windows-amd64
           path: build/bin/WorkBuddyPool.exe
@@ -106,7 +106,7 @@ jobs:
           go build -trimpath -ldflags "-s -w" -o out/wb-gateway-linux-amd64 ./cmd/wb-gateway
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wb-gateway-linux-amd64
           path: out/wb-gateway-linux-amd64

@@ -49,7 +49,7 @@ jobs:
           Copy-Item README.md, LICENSE, NOTICE $stage
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/WorkBuddyPool-$tag-windows-amd64.zip"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: dist/*.zip
@@ -83,7 +83,7 @@ jobs:
           cp out/wb-gateway-linux-amd64 README.md LICENSE NOTICE "stage/$DIR/"
           tar -czf "dist/$DIR.tar.gz" -C stage "$DIR"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: dist/*.tar.gz
