@@ -42,7 +42,18 @@ jobs:
         run: go vet ./...
 
       - name: go test
-        run: go test ./core/... -count=1
+        shell: bash
+        run: |
+          set -o pipefail
+          go test ./core/... -count=1 2>&1 | tee test-output.txt
+
+      - name: Upload test log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-test-log
+          path: test-output.txt
+          if-no-files-found: ignore
 
   windows-build:
     name: Build Windows app
