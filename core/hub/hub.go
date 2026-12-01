@@ -1,0 +1,898 @@
+package hub
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"workbuddy-pool/core/qoder"
+	"workbuddy-pool/core/trae"
+	"workbuddy-pool/core/wb"
+)
+
+// Hub 是 8800 统一网关：合并平台模型、按置顶账号平台路由。
+type Hub struct {
+	mu      sync.Mutex
+	dataDir string
+	path    string
+	wb      *wb.Bridge
+	qd      *qoder.Manager
+	tr      *trae.Manager
+	logf    func(string, ...any)
+
+	ln      net.Listener
+	srv     *http.Server
+	running bool
+	addr    string
+
+	active    string
+	aliases   []ModelAlias
+	lanAccess bool
+	lanToken  string
+
+	requests int64
+	errors   int64
+	lastErr  string
+	lastAt   time.Time
+
+	client *http.Client
+}
+
+type diskSettings struct {
+	ActiveAccount string       `json:"activeAccount,omitempty"`
+	ModelAliases  []ModelAlias `json:"modelAliases,omitempty"`
+	LanAccess     bool         `json:"lanAccess,omitempty"`
+	LanToken      string       `json:"lanToken,omitempty"`
+}
+
+func NewHub(dataDir string, wbBridge *wb.Bridge, qd *qoder.Manager, tr *trae.Manager, logf func(string, ...any)) *Hub {
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	h := &Hub{
+		dataDir: dataDir,
+		path:    filepath.Join(dataDir, "hub.json"),
+		wb:      wbBridge,
+		qd:      qd,
+		tr:      tr,
+		logf:    logf,
+		client: &http.Client{Timeout: 0, Transport: &http.Transport{
+			Proxy:              nil,
+			MaxIdleConns:       64,
+			IdleConnTimeout:    90 * time.Second,
+			DisableCompression: false,
+			ForceAttemptHTTP2:  false,
+		}},
+	}
+	h.load()
+	return h
+}
+
+func (h *Hub) load() {
+	raw, err := os.ReadFile(h.path)
+	if err != nil {
+		return
+	}
+	var s diskSettings
+	if json.Unmarshal(raw, &s) == nil {
+		h.active = s.ActiveAccount
+		h.aliases = s.ModelAliases
+		h.lanAccess = s.LanAccess
+		h.lanToken = strings.TrimSpace(s.LanToken)
+	}
+}
+
+func (h *Hub) saveLocked() error {
+	s := diskSettings{ActiveAccount: h.active, ModelAliases: h.aliases, LanAccess: h.lanAccess, LanToken: h.lanToken}
+	raw, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(h.dataDir, 0o700); err != nil {
+		return err
+	}
+	tmp := h.path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, h.path)
+}
+
+// ApplyActive 把持久化的置顶账号应用到对应平台。
+func (h *Hub) ApplyActive() {
+	h.mu.Lock()
+	id := h.active
+	h.mu.Unlock()
+	if id == "" {
+		return
+	}
+	switch {
+	case strings.HasPrefix(id, "q"):
+		_ = h.qd.SetActive(id)
+	case strings.HasPrefix(id, "t"):
+		if h.tr != nil {
+			_ = h.tr.SetActive(id)
+		}
+	default:
+		_ = h.wb.SetActiveAccount(id)
+	}
+}
+
+// Active 返回置顶账号 ID。
+func (h *Hub) Active() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.active
+}
+
+// SetActive 设置置顶账号；空字符串恢复自动轮询。
+func (h *Hub) SetActive(id string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if id == "" {
+		h.active = ""
+		_ = h.wb.SetActiveAccount("")
+		_ = h.qd.SetActive("")
+		if h.tr != nil {
+			_ = h.tr.SetActive("")
+		}
+		return h.saveLocked()
+	}
+	if strings.HasPrefix(id, "q") {
+		if err := h.qd.SetActive(id); err != nil {
+			return err
+		}
+		_ = h.wb.SetActiveAccount("")
+		if h.tr != nil {
+			_ = h.tr.SetActive("")
+		}
+	} else if strings.HasPrefix(id, "t") {
+		if h.tr == nil {
+			return fmt.Errorf("Trae 模块未初始化")
+		}
+		if err := h.tr.SetActive(id); err != nil {
+			return err
+		}
+		_ = h.wb.SetActiveAccount("")
+		_ = h.qd.SetActive("")
+	} else {
+		if err := h.wb.SetActiveAccount(id); err != nil {
+			return err
+		}
+		_ = h.qd.SetActive("")
+		if h.tr != nil {
+			_ = h.tr.SetActive("")
+		}
+	}
+	h.active = id
+	return h.saveLocked()
+}
+
+// Aliases 返回模型映射副本。
+func (h *Hub) Aliases() []ModelAlias {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]ModelAlias(nil), h.aliases...)
+}
+
+// SetAliases 覆盖模型映射并落盘。
+func (h *Hub) SetAliases(list []ModelAlias) error {
+	seen := map[string]bool{}
+	out := make([]ModelAlias, 0, len(list))
+	for _, a := range list {
+		a.ID = strings.TrimSpace(a.ID)
+		if a.ID == "" || seen[strings.ToLower(a.ID)] {
+			continue
+		}
+		seen[strings.ToLower(a.ID)] = true
+		a.Name = strings.TrimSpace(a.Name)
+		a.WorkBuddy = strings.TrimSpace(a.WorkBuddy)
+		a.Qoder = strings.TrimSpace(a.Qoder)
+		a.Trae = strings.TrimSpace(a.Trae)
+		out = append(out, a)
+	}
+	h.mu.Lock()
+	h.aliases = out
+	err := h.saveLocked()
+	h.mu.Unlock()
+	return err
+}
+
+// Models 返回合并后的模型列表：同显示名跨平台合并；自定义别名覆盖同名项。
+func (h *Hub) Models() []ModelView {
+	type entry struct {
+		view   ModelView
+		source modelSource
+	}
+	table := map[string]*entry{}
+	order := []string{}
+
+	add := func(key, id, display, platform, native string) {
+		if key == "" {
+			return
+		}
+		e, ok := table[key]
+		if !ok {
+			e = &entry{view: ModelView{ID: nonEmpty(display, id), Object: "model", OwnedBy: "workbuddy-pool"}}
+			table[key] = e
+			order = append(order, key)
+		}
+		if platform == "workbuddy" {
+			if e.source.wbID == "" {
+				e.source.wbID = native
+			}
+		} else if platform == "qoder" {
+			if e.source.qdID == "" {
+				e.source.qdID = native
+			}
+		} else if platform == "trae" {
+			if e.source.traeID == "" {
+				e.source.traeID = native
+			}
+		}
+		for _, p := range e.view.Platforms {
+			if p == platform {
+				return
+			}
+		}
+		e.view.Platforms = append(e.view.Platforms, platform)
+	}
+
+	for _, m := range wb.LoadCatalog() {
+		display := m.Name
+		if display == "" {
+			display = m.ID
+		}
+		add(normalizeModelName(display), m.ID, display, "workbuddy", m.ID)
+	}
+	for _, m := range h.qd.GatewayModels() {
+		display := nonEmpty(m.Display, m.Key)
+		add(normalizeModelName(display), m.Key, display, "qoder", m.Key)
+	}
+	if h.tr != nil {
+		for _, m := range h.tr.GatewayModels() {
+			display := nonEmpty(m.Display, m.Key)
+			add(normalizeModelName(display), m.Key, display, "trae", m.Key)
+		}
+	}
+
+	h.mu.Lock()
+	aliases := append([]ModelAlias(nil), h.aliases...)
+	h.mu.Unlock()
+
+	out := make([]ModelView, 0, len(order)+len(aliases))
+	seenID := map[string]bool{}
+	for _, a := range aliases {
+		platforms := []string{}
+		if a.WorkBuddy != "" {
+			platforms = append(platforms, "workbuddy")
+		}
+		if a.Qoder != "" {
+			platforms = append(platforms, "qoder")
+		}
+		if a.Trae != "" {
+			platforms = append(platforms, "trae")
+		}
+		out = append(out, ModelView{ID: a.ID, Object: "model", OwnedBy: "workbuddy-pool", Name: nonEmpty(a.Name, a.ID), Platforms: platforms})
+		seenID[strings.ToLower(a.ID)] = true
+	}
+	for _, k := range order {
+		e := table[k]
+		if seenID[strings.ToLower(e.view.ID)] {
+			continue
+		}
+		out = append(out, e.view)
+	}
+	return out
+}
+
+// resolveModel 把客户端模型名解析为平台 + 原生模型 ID。
+func (h *Hub) resolveModel(model string) (platform, native string, err error) {
+	raw := strings.TrimSpace(model)
+	if raw == "" {
+		return "", "", fmt.Errorf("缺少 model")
+	}
+	h.mu.Lock()
+	aliases := append([]ModelAlias(nil), h.aliases...)
+	active := h.active
+	h.mu.Unlock()
+
+	// 1) 自定义别名精确匹配
+	for _, a := range aliases {
+		if strings.EqualFold(a.ID, raw) || strings.EqualFold(nonEmpty(a.Name, a.ID), raw) {
+			src := modelSource{wbID: a.WorkBuddy, qdID: a.Qoder, traeID: a.Trae}
+			return h.pickPlatform(src, active, raw)
+		}
+	}
+
+	// 2) 合并后的原生模型（按显示名）
+	type cand struct {
+		src   modelSource
+		views []string
+	}
+	table := map[string]*cand{}
+	add := func(key, platform, native string) {
+		if key == "" {
+			return
+		}
+		c, ok := table[key]
+		if !ok {
+			c = &cand{}
+			table[key] = c
+		}
+		if platform == "workbuddy" && c.src.wbID == "" {
+			c.src.wbID = native
+		}
+		if platform == "qoder" && c.src.qdID == "" {
+			c.src.qdID = native
+		}
+		if platform == "trae" && c.src.traeID == "" {
+			c.src.traeID = native
+		}
+	}
+	for _, m := range wb.LoadCatalog() {
+		display := nonEmpty(m.Name, m.ID)
+		add(normalizeModelName(display), "workbuddy", m.ID)
+	}
+	for _, m := range h.qd.GatewayModels() {
+		display := nonEmpty(m.Display, m.Key)
+		add(normalizeModelName(display), "qoder", m.Key)
+	}
+	if h.tr != nil {
+		for _, m := range h.tr.GatewayModels() {
+			display := nonEmpty(m.Display, m.Key)
+			add(normalizeModelName(display), "trae", m.Key)
+		}
+	}
+	if c, ok := table[normalizeModelName(raw)]; ok {
+		return h.pickPlatform(c.src, active, raw)
+	}
+
+	// 3) 直接命中平台原生 ID / 显示名
+	for _, m := range wb.LoadCatalog() {
+		if strings.EqualFold(m.ID, raw) || strings.EqualFold(m.Name, raw) {
+			return h.pickPlatform(modelSource{wbID: m.ID}, active, raw)
+		}
+	}
+	for _, m := range h.qd.GatewayModels() {
+		if strings.EqualFold(m.Key, raw) || strings.EqualFold(m.Display, raw) {
+			return h.pickPlatform(modelSource{qdID: m.Key}, active, raw)
+		}
+	}
+	if h.tr != nil {
+		for _, m := range h.tr.GatewayModels() {
+			if strings.EqualFold(m.Key, raw) || strings.EqualFold(m.Display, raw) {
+				return h.pickPlatform(modelSource{traeID: m.Key}, active, raw)
+			}
+		}
+	}
+	return "", "", fmt.Errorf("未知模型: %s", raw)
+}
+
+func (h *Hub) pickPlatform(src modelSource, active, model string) (string, string, error) {
+	pinned := ""
+	if active != "" {
+		switch {
+		case strings.HasPrefix(active, "q"):
+			pinned = "qoder"
+		case strings.HasPrefix(active, "t"):
+			pinned = "trae"
+		default:
+			pinned = "workbuddy"
+		}
+	}
+	has := func(p string) bool {
+		if p == "workbuddy" {
+			return src.wbID != ""
+		}
+		if p == "qoder" {
+			return src.qdID != ""
+		}
+		if p == "trae" {
+			return src.traeID != ""
+		}
+		return false
+	}
+	native := func(p string) string {
+		if p == "workbuddy" {
+			return src.wbID
+		}
+		if p == "trae" {
+			return src.traeID
+		}
+		return src.qdID
+	}
+	if pinned != "" && has(pinned) {
+		return pinned, native(pinned), nil
+	}
+	// 未置顶或置顶平台没有该模型：选唯一平台，否则优先有账号的平台。
+	choices := []string{}
+	for _, p := range []string{"workbuddy", "qoder", "trae"} {
+		if has(p) {
+			choices = append(choices, p)
+		}
+	}
+	if len(choices) == 1 {
+		return choices[0], native(choices[0]), nil
+	}
+	if len(choices) == 0 {
+		return "", "", fmt.Errorf("模型 %s 没有配置任何平台映射", model)
+	}
+	for _, p := range choices {
+		if h.platformAvailable(p) {
+			return p, native(p), nil
+		}
+	}
+	return choices[0], native(choices[0]), nil
+}
+
+func (h *Hub) platformAvailable(p string) bool {
+	if p == "workbuddy" {
+		n := 0
+		for _, a := range h.wb.Accounts() {
+			if a.Enabled && !a.Invalid {
+				n++
+			}
+		}
+		return n > 0
+	}
+	if p == "qoder" {
+		_, enabled := h.qd.Count()
+		return enabled > 0
+	}
+	if p == "trae" {
+		if h.tr == nil {
+			return false
+		}
+		_, enabled := h.tr.Count()
+		return enabled > 0
+	}
+	return false
+}
+
+// ---------- 局域网访问 ----------
+
+func newLanToken() string {
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		return "wbk_" + hex.EncodeToString([]byte(time.Now().Format(time.RFC3339Nano)))[:48]
+	}
+	return "wbk_" + hex.EncodeToString(b)
+}
+
+// SetLanAccess 开启/关闭局域网监听；开启时若没有 Key 会自动生成。返回当前 Key。
+func (h *Hub) SetLanAccess(enabled bool, token string) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.lanAccess = enabled
+	if strings.TrimSpace(token) != "" {
+		h.lanToken = strings.TrimSpace(token)
+	} else if enabled && h.lanToken == "" {
+		h.lanToken = newLanToken()
+	}
+	return h.lanToken, h.saveLocked()
+}
+
+// RegenerateLanToken 生成新的局域网访问 Key。
+func (h *Hub) RegenerateLanToken() (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.lanToken = newLanToken()
+	return h.lanToken, h.saveLocked()
+}
+
+// LanAccess 返回局域网开关与 Key。
+func (h *Hub) LanAccess() (bool, string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.lanAccess, h.lanToken
+}
+
+// LanURLs 返回本机所有可用的局域网 Base URL。
+func (h *Hub) LanURLs() []string {
+	h.mu.Lock()
+	enabled, addr := h.lanAccess, h.addr
+	h.mu.Unlock()
+	if !enabled {
+		return nil
+	}
+	port := "8800"
+	if addr != "" {
+		if _, p, err := net.SplitHostPort(addr); err == nil && p != "" {
+			port = p
+		}
+	}
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	out := []string{}
+	seen := map[string]bool{}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := iface.Addrs()
+		for _, a := range addrs {
+			var ip net.IP
+			switch v := a.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			ip4 := ip.To4()
+			if ip4 == nil || ip4.IsLoopback() || ip4.IsLinkLocalUnicast() {
+				continue
+			}
+			u := "http://" + ip4.String() + ":" + port + "/v1"
+			if !seen[u] {
+				seen[u] = true
+				out = append(out, u)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func isLoopbackRemote(remote string) bool {
+	host := remote
+	if h, _, err := net.SplitHostPort(remote); err == nil {
+		host = h
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+
+func requestToken(r *http.Request) string {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(auth) > 7 && strings.EqualFold(auth[:7], "bearer ") {
+		return strings.TrimSpace(auth[7:])
+	}
+	if v := strings.TrimSpace(r.Header.Get("X-API-Key")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(r.Header.Get("api-key"))
+}
+
+// authMiddleware 本机免 Key；局域网请求必须带访问 Key（healthz 除外）。
+func (h *Hub) authMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" || isLoopbackRemote(r.RemoteAddr) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		h.mu.Lock()
+		enabled, token := h.lanAccess, h.lanToken
+		h.mu.Unlock()
+		if !enabled {
+			writeErr(w, 403, "局域网访问未开启")
+			return
+		}
+		got := requestToken(r)
+		if token == "" || got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
+			writeErr(w, 401, "需要局域网访问 Key：Authorization: Bearer <key> 或 X-API-Key")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// Start 启动内部平台网关与 8800 统一网关。
+func (h *Hub) Start() error {
+	h.mu.Lock()
+	if h.running {
+		h.mu.Unlock()
+		return nil
+	}
+	h.mu.Unlock()
+
+	if err := h.ensurePlatform("workbuddy"); err != nil {
+		h.logf("WorkBuddy 内部网关未启动: %v", err)
+	}
+	if err := h.ensurePlatform("qoder"); err != nil {
+		h.logf("Qoder 内部网关未启动: %v", err)
+	}
+	if h.tr != nil {
+		if err := h.ensurePlatform("trae"); err != nil {
+			h.logf("Trae 内部网关未启动: %v", err)
+		}
+	}
+
+	h.mu.Lock()
+	lan := h.lanAccess
+	h.mu.Unlock()
+	bindAddr := "127.0.0.1:8800"
+	if lan {
+		bindAddr = "0.0.0.0:8800"
+	}
+	ln, err := net.Listen("tcp", bindAddr)
+	if err != nil {
+		return fmt.Errorf("监听 %s 失败: %w", bindAddr, err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", h.handleHealth)
+	mux.HandleFunc("/v1/models", h.handleModels)
+	mux.HandleFunc("/v1/chat/completions", h.handleChat)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, 404, "not found: "+r.URL.Path)
+	})
+	srv := &http.Server{Handler: h.authMiddleware(mux), ReadHeaderTimeout: 15 * time.Second}
+	h.mu.Lock()
+	h.ln = ln
+	h.srv = srv
+	h.addr = ln.Addr().String()
+	h.running = true
+	h.mu.Unlock()
+	go func() {
+		_ = srv.Serve(ln)
+		h.mu.Lock()
+		h.running = false
+		h.mu.Unlock()
+	}()
+	if lan {
+		h.logf("统一网关已启动（局域网）：http://%s（非本机请求需访问 Key）", ln.Addr().String())
+	} else {
+		h.logf("统一网关已启动：http://%s", ln.Addr().String())
+	}
+	return nil
+}
+
+// Stop 停止 8800 与平台内部网关。
+func (h *Hub) Stop(ctx context.Context) error {
+	h.mu.Lock()
+	if !h.running {
+		h.mu.Unlock()
+		return nil
+	}
+	srv := h.srv
+	h.running = false
+	h.mu.Unlock()
+	if srv != nil {
+		_ = srv.Shutdown(ctx)
+	}
+	_ = h.wb.Stop(ctx)
+	_ = h.qd.StopGateway(ctx)
+	if h.tr != nil {
+		_ = h.tr.StopGateway(ctx)
+	}
+	return nil
+}
+
+func (h *Hub) Running() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.running
+}
+
+func (h *Hub) Addr() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.addr
+}
+
+func (h *Hub) ensurePlatform(p string) error {
+	if p == "workbuddy" {
+		if h.wb.Running() {
+			return nil
+		}
+		if len(h.wb.Accounts()) == 0 {
+			return fmt.Errorf("WorkBuddy 号池为空")
+		}
+		return h.wb.Start()
+	}
+	if p == "qoder" {
+		if h.qd.GatewayRunning() {
+			return nil
+		}
+		if total, _ := h.qd.Count(); total == 0 {
+			return fmt.Errorf("Qoder 号池为空")
+		}
+		return h.qd.StartGateway("127.0.0.1:0")
+	}
+	if p == "trae" {
+		if h.tr == nil {
+			return fmt.Errorf("Trae 模块未初始化")
+		}
+		if h.tr.GatewayRunning() {
+			return nil
+		}
+		if total, _ := h.tr.Count(); total == 0 {
+			return fmt.Errorf("Trae 号池为空")
+		}
+		return h.tr.StartGateway("127.0.0.1:0")
+	}
+	return fmt.Errorf("未知平台: %s", p)
+}
+
+func (h *Hub) platformBase(p string) (string, error) {
+	if err := h.ensurePlatform(p); err != nil {
+		return "", err
+	}
+	if p == "workbuddy" {
+		return "http://" + h.wb.Addr(), nil
+	}
+	if p == "trae" {
+		return "http://" + h.tr.GatewayAddr(), nil
+	}
+	return "http://" + h.qd.GatewayAddr(), nil
+}
+
+func (h *Hub) handleHealth(w http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	n, e := h.requests, h.errors
+	h.mu.Unlock()
+	writeJSON(w, 200, map[string]any{"ok": true, "requests": n, "errors": e, "time": time.Now().Format(time.RFC3339)})
+}
+
+func (h *Hub) handleModels(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{"object": "list", "data": h.Models()})
+}
+
+func (h *Hub) handleChat(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, 405, "仅支持 POST")
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
+	if err != nil {
+		writeErr(w, 400, "读取请求失败: "+err.Error())
+		h.record(false, err.Error())
+		return
+	}
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(body, &payload); err != nil {
+		writeErr(w, 400, "请求体不是合法 JSON: "+err.Error())
+		h.record(false, err.Error())
+		return
+	}
+	var model string
+	_ = json.Unmarshal(payload["model"], &model)
+	platform, native, err := h.resolveModel(model)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		h.record(false, err.Error())
+		return
+	}
+	base, err := h.platformBase(platform)
+	if err != nil {
+		writeErr(w, 503, err.Error())
+		h.record(false, err.Error())
+		return
+	}
+	payload["model"], _ = json.Marshal(native)
+	out, err := json.Marshal(payload)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		h.record(false, err.Error())
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, base+"/v1/chat/completions", strings.NewReader(string(out)))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		h.record(false, err.Error())
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if accept := r.Header.Get("Accept"); accept != "" {
+		req.Header.Set("Accept", accept)
+	}
+	resp, err := h.client.Do(req)
+	if err != nil {
+		writeErr(w, 502, "平台网关不可达: "+err.Error())
+		h.record(false, err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
+	w.Header().Set("X-WorkBuddy-Platform", platform)
+	w.Header().Set("X-WorkBuddy-Model", native)
+	w.WriteHeader(resp.StatusCode)
+	flusher, _ := w.(http.Flusher)
+	buf := make([]byte, 32*1024)
+	for {
+		n, rerr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				break
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	if resp.StatusCode == 200 {
+		h.record(true, "")
+	} else {
+		h.record(false, fmt.Sprintf("%s HTTP %d", platform, resp.StatusCode))
+	}
+}
+
+func (h *Hub) record(ok bool, errMsg string) {
+	h.mu.Lock()
+	h.lastAt = time.Now()
+	if ok {
+		h.requests++
+	} else {
+		h.errors++
+		if errMsg != "" {
+			h.lastErr = errMsg
+		}
+	}
+	h.mu.Unlock()
+}
+
+// Stats 返回统一网关计数。
+func (h *Hub) Stats() (requests, errors int64, lastErr string, lastAt time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.requests, h.errors, h.lastErr, h.lastAt
+}
+
+// PlatformModels 返回某平台的原生模型 ID（用于映射界面提示）。
+// PlatformModels 返回平台原生模型选项：Value 是原生 ID，Label 带可读名。
+func (h *Hub) PlatformModels(platform string) []ModelOption {
+	out := []ModelOption{}
+	seen := map[string]bool{}
+	add := func(value, display string) {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[strings.ToLower(value)] {
+			return
+		}
+		seen[strings.ToLower(value)] = true
+		display = strings.TrimSpace(display)
+		label := value
+		if display != "" && !strings.EqualFold(display, value) {
+			label = display + "（" + value + "）"
+		} else if display != "" {
+			label = display
+		}
+		out = append(out, ModelOption{Value: value, Label: label})
+	}
+	if platform == "workbuddy" {
+		for _, m := range wb.LoadCatalog() {
+			add(m.ID, m.Name)
+		}
+		return out
+	}
+	if platform == "qoder" {
+		for _, m := range h.qd.GatewayModels() {
+			add(m.Key, m.Display)
+		}
+		return out
+	}
+	if platform == "trae" && h.tr != nil {
+		for _, m := range h.tr.GatewayModels() {
+			add(m.Key, m.Display)
+		}
+	}
+	return out
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]any{"error": map[string]any{"message": msg, "type": "gateway_error"}})
+}
