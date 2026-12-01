@@ -1,0 +1,33 @@
+# ---- build / dependencies ----
+/build/bin/
+/dist/
+/frontend/node_modules/
+/frontend/dist/
+/.wails/
+frontend/package.json.md5
+frontend/vite.config.js.timestamp-*
+*.exe
+*.tmp
+*.tmp.*
+
+# ---- runtime data & secrets (never commit) ----
+accounts.json
+qoder-accounts.json
+trae-accounts.json
+hub.json
+settings.json
+secrets.json
+ca/
+*.pem
+*.key
+*.crt
+*.cer
+*.pfx
+.env
+.env.*
+!.env.example
+*.log
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db

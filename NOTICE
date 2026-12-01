@@ -1,0 +1,16 @@
+Third-party notice
+==================
+
+This project is an independent client-side integration and is not affiliated
+with WorkBuddy, Qoder, Trae, or their operators. Product names, protocols,
+prompts and trademarks belong to their respective owners.
+
+Some protocol behavior was informed by publicly available client observations
+and community projects; review the licenses of any third-party material before
+redistributing or using it commercially.
+
+The file core/qoder/gateway/assets/baseprompt.json is a compatibility template
+with captured request/session identifiers replaced by placeholders. It may
+contain third-party protocol structures or prompts. Confirm that you have the
+right to redistribute it, or replace/remove it and adjust the Qoder gateway
+accordingly.

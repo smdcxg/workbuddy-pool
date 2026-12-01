@@ -1,0 +1,209 @@
+[
+ {
+  "key": "auto",
+  "display": "Auto",
+  "ctx": 200000,
+  "reasoning": false,
+  "vl": true,
+  "efforts": [],
+  "defaultEffort": ""
+ },
+ {
+  "key": "ultimate",
+  "display": "Ultimate",
+  "ctx": 1000000,
+  "reasoning": true,
+  "vl": true,
+  "efforts": [
+   "high",
+   "low",
+   "max",
+   "medium",
+   "xhigh"
+  ],
+  "defaultEffort": "high"
+ },
+ {
+  "key": "performance",
+  "display": "Performance",
+  "ctx": 1000000,
+  "reasoning": false,
+  "vl": true,
+  "efforts": [
+   "high",
+   "low",
+   "max",
+   "medium",
+   "xhigh"
+  ],
+  "defaultEffort": "medium"
+ },
+ {
+  "key": "efficient",
+  "display": "Efficient",
+  "ctx": 200000,
+  "reasoning": false,
+  "vl": true,
+  "efforts": [],
+  "defaultEffort": ""
+ },
+ {
+  "key": "smodel",
+  "display": "Sonus",
+  "ctx": 180000,
+  "reasoning": true,
+  "vl": true,
+  "efforts": [
+   "high",
+   "low",
+   "max",
+   "medium",
+   "xhigh"
+  ],
+  "defaultEffort": "high"
+ },
+ {
+  "key": "cmodel",
+  "display": "Cantus",
+  "ctx": 180000,
+  "reasoning": true,
+  "vl": true,
+  "efforts": [
+   "high",
+   "low",
+   "max",
+   "medium",
+   "xhigh"
+  ],
+  "defaultEffort": "high"
+ },
+ {
+  "key": "qmodel_38max",
+  "display": "Qwen3.8-Max",
+  "ctx": 180000,
+  "reasoning": true,
+  "vl": true,
+  "efforts": [
+   "low",
+   "medium",
+   "xhigh"
+  ],
+  "defaultEffort": "xhigh"
+ },
+ {
+  "key": "qfmodel",
+  "display": "Qwen3.8-Flash",
+  "ctx": 180000,
+  "reasoning": true,
+  "vl": true,
+  "efforts": [
+   "low",
+   "medium",
+   "xhigh"
+  ],
+  "defaultEffort": "medium"
+ },
+ {
+  "key": "qmodel_latest",
+  "display": "Qwen3.7-Max",
+  "ctx": 1000000,
+  "reasoning": false,
+  "vl": true,
+  "efforts": [],
+  "defaultEffort": ""
+ },
+ {
+  "key": "qmodel",
+  "display": "Qwen3.7-Plus",
+  "ctx": 1000000,
+  "reasoning": false,
+  "vl": true,
+  "efforts": [],
+  "defaultEffort": ""
+ },
+ {
+  "key": "kmodel_latest",
+  "display": "Kimi-K3",
+  "ctx": 180000,
+  "reasoning": false,
+  "vl": true,
+  "efforts": [
+   "high",
+   "low",
+   "max"
+  ],
+  "defaultEffort": "max"
+ },
+ {
+  "key": "kmodel",
+  "display": "Kimi-K2.8-Preview",
+  "ctx": 0,
+  "reasoning": false,
+  "vl": true,
+  "efforts": [
+   "high",
+   "low",
+   "max"
+  ],
+  "defaultEffort": "max"
+ },
+ {
+  "key": "gmodel",
+  "display": "GLM-5.3",
+  "ctx": 180000,
+  "reasoning": true,
+  "vl": true,
+  "efforts": [
+   "high",
+   "low",
+   "max"
+  ],
+  "defaultEffort": "max"
+ },
+ {
+  "key": "gfmodel",
+  "display": "GLM-5.3-Flash",
+  "ctx": 1000000,
+  "reasoning": true,
+  "vl": true,
+  "efforts": [
+   "high",
+   "max"
+  ],
+  "defaultEffort": "max"
+ },
+ {
+  "key": "dmodel",
+  "display": "DeepSeek-V4-Pro",
+  "ctx": 1000000,
+  "reasoning": true,
+  "vl": true,
+  "efforts": [
+   "high",
+   "max"
+  ],
+  "defaultEffort": "max"
+ },
+ {
+  "key": "dfmodel",
+  "display": "DeepSeek-Flash",
+  "ctx": 1000000,
+  "reasoning": true,
+  "vl": true,
+  "efforts": [
+   "high",
+   "low",
+   "max"
+  ],
+  "defaultEffort": "max"
+ },
+ {
+  "key": "mmodel",
+  "display": "MiniMax-M3",
+  "ctx": 180000,
+  "reasoning": false,
+  "vl": true,
+  "efforts": [],
+  "defaultEffort": ""
+ }
+]
