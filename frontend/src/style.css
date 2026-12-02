@@ -400,6 +400,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 14px; height: 14px;
   padding: 3px 9px; border-radius: 7px; font-size: 11px; font-weight: 500;
   background: rgba(255,255,255,.07); color: var(--text-dim);
   border: 1px solid rgba(255,255,255,.06);
+  white-space: nowrap; flex: none;
 }
 .tag.green { color: var(--green); background: rgba(52,211,153,.13); border-color: rgba(52,211,153,.25); }
 .tag.red { color: var(--red); background: rgba(248,113,113,.13); border-color: rgba(248,113,113,.25); }
@@ -805,12 +806,24 @@ table.grid tbody tr:hover { background: rgba(255,255,255,.03); }
   border-color: rgba(79,140,255,.5);
   box-shadow: 0 0 0 1px rgba(79,140,255,.16), inset 0 0 46px rgba(79,140,255,.07);
 }
-.acct-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.acct-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .acct-name {
-  font-weight: 700; font-size: 13px; min-width: 0;
+  font-weight: 700; font-size: 13px; min-width: 0; flex: 1 1 auto;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.acct-sub { color: var(--text-dim); font-size: 11px; margin-top: 3px; }
+.acct-sub { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: 11px; margin-top: 3px; min-width: 0; }
+.acct-sub .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct-plan { white-space: nowrap; flex: none; }
+.acct-pick {
+  flex: none; display: inline-flex; align-items: center; gap: 4px;
+  font-size: 10px; line-height: 1; padding: 4px 8px; border-radius: 7px;
+  color: #a9c7ff; background: rgba(79,140,255,.10);
+  border: 1px solid rgba(79,140,255,.30); cursor: pointer;
+  transition: background .18s var(--ease), border-color .18s var(--ease);
+}
+.acct-pick:hover { background: rgba(79,140,255,.22); border-color: rgba(79,140,255,.5); }
+.acct-pick:disabled { opacity: .55; cursor: default; }
+.acct-pick-icon { font-size: 11px; line-height: 1; }
 .acct-nums { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; margin-top: 12px; }
 .acct-remain { font-size: 24px; font-weight: 800; letter-spacing: -.6px; line-height: 1.1; }
 .acct-total { color: var(--text-dim); font-size: 11px; margin-top: 2px; }
@@ -835,7 +848,8 @@ table.grid tbody tr:hover { background: rgba(255,255,255,.03); }
 }
 .chip.blue { color: #a9c7ff; border-color: rgba(79,140,255,.35); background: rgba(79,140,255,.10); }
 .chip.green { color: #7ff0c4; border-color: rgba(52,211,153,.35); background: rgba(52,211,153,.10); }
-.acct-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--text-dim); font-size: 11px; }
+.acct-foot { display: flex; align-items: center; gap: 8px; row-gap: 6px; flex-wrap: wrap; margin-top: 10px; color: var(--text-dim); font-size: 11px; }
+.acct-foot > span { white-space: nowrap; }
 
 /* ===== 总览：请求统计 ===== */
 .req-stats { display: flex; align-items: center; gap: 30px; flex-wrap: wrap; }

@@ -5,6 +5,7 @@ import { fmtCredit } from "../lib/format.js";
 export default function Overview({ st, logs, refresh, notify, go }) {
   const [creditsBusy, setCreditsBusy] = useState(false);
   const [claimBusy, setClaimBusy] = useState(false);
+  const [pickBusy, setPickBusy] = useState("");
 
   const accounts = Array.isArray(st.accounts) ? st.accounts : [];
   const invalidCount = accounts.filter((a) => a.invalid).length;
@@ -77,6 +78,20 @@ export default function Overview({ st, logs, refresh, notify, go }) {
   };
 
   const recentLogs = (logs || []).slice(-6).reverse();
+
+  const setCurrent = async (a) => {
+    if (pickBusy) return;
+    setPickBusy(a.id);
+    try {
+      await Api.WorkBuddySetActiveAccount(a.id);
+      await refresh();
+      notify(`已设为当前消耗：${a.nickname || shortUid(a.userId)}`);
+    } catch (e) {
+      notify("设置当前账号失败: " + e);
+    } finally {
+      setPickBusy("");
+    }
+  };
 
   return (
     <div className="dash">
@@ -203,7 +218,14 @@ export default function Overview({ st, logs, refresh, notify, go }) {
         ) : (
           <div className="acct-grid">
             {accounts.map((a) => (
-              <AccountPanel key={a.id} a={a} current={a.id === activeId} reqs={reqByAcc[a.id] || 0} />
+              <AccountPanel
+                key={a.id}
+                a={a}
+                current={a.id === activeId}
+                reqs={reqByAcc[a.id] || 0}
+                onPick={() => setCurrent(a)}
+                pickBusy={pickBusy === a.id}
+              />
             ))}
           </div>
         )}
@@ -238,7 +260,7 @@ function shortUid(u) {
 }
 
 // AccountPanel 用进度条展示单个账号的额度占用：剩余/总量/已用 + 积分构成。
-function AccountPanel({ a, current, reqs }) {
+function AccountPanel({ a, current, reqs, onPick, pickBusy }) {
   const known = a.credits >= 0;
   const total = a.quotaTotal > 0 ? a.quotaTotal : 0;
   const hasTotal = known && total > 0 && total + 0.001 >= a.credits;
@@ -255,10 +277,22 @@ function AccountPanel({ a, current, reqs }) {
         <span className={"tag " + (a.platform === "qoder" ? "green" : a.platform === "trae" ? "yellow" : "")}>{a.platform === "qoder" ? (a.region === "intl" ? "Qoder 国际" : "Qoder CN") : a.platform === "trae" ? "Trae CN" : "WorkBuddy"}</span>
         {current ? <span className="tag blue">当前</span> : null}
         {status ? <span className={"tag " + status[0]}>{status[1]}</span> : null}
-        <span className="spacer" />
-        <span className="muted" style={{ fontSize: 11 }}>{a.plan || (a.isPaid ? "付费" : "免费")}</span>
+        {!current && a.enabled ? (
+          <button
+            type="button"
+            className="acct-pick"
+            title="设为当前消耗账号"
+            disabled={pickBusy}
+            onClick={onPick}
+          >
+            <span className="acct-pick-icon">⚑</span>{pickBusy ? "设置中…" : "设为当前"}
+          </button>
+        ) : null}
       </div>
-      <div className="acct-sub mono">{shortUid(a.userId)}</div>
+      <div className="acct-sub">
+        <span className="mono">{shortUid(a.userId)}</span>
+        <span className="acct-plan">{a.plan || (a.isPaid ? "付费" : "免费")}</span>
+      </div>
 
       <div className="acct-nums">
         <div>
