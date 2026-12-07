@@ -61,6 +61,19 @@ go test ./core/...
 
 `go vet ./...` 与 `go test ./...` 会校验嵌入的 `frontend/dist`，未构建前端时会报 `pattern all:frontend/dist: no matching files found`。
 
+### 浏览器预览（调界面/动效）
+
+界面不依赖 Wails 也能在浏览器里调：
+
+```bash
+cd frontend
+npm run dev      # 打开 http://localhost:5173
+```
+
+`vite dev` 下没有 Wails 注入时，`src/lib/mock.js` 会自动提供示例状态、账号、模型与用量数据，可直接调布局和动效；改完执行 `wails build` 再进桌面程序验证。mock 只在 dev 生效，`import.meta.env.DEV` 为 false 时整段会被剔除，不会进入正式包。
+
+动效统一走 `src/lib/motion.jsx`（framer-motion）：页面切换、卡片错峰入场、列表增删和 Toast 都从这里取 variants，新动画请复用同一套 easing 与时长，并保留 `useReducedMotion` 分支。
+
 ## CI 与发布
 
 - `.github/workflows/ci.yml`：push 到 `main`、提交 PR 或手动触发时运行。三个任务：Windows 上 `go vet` + `go test ./core/...`，Windows 打包 exe，Linux 构建 `wb-gateway`。
