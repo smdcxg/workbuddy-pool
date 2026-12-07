@@ -258,6 +258,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			exclude[key] = true
 			continue
 		}
+		if key != "" {
+			w.Header().Set("X-WorkBuddy-Account", key)
+		}
 		if req.Stream {
 			s.relayStream(w, resp, req.Model, acct)
 		} else {

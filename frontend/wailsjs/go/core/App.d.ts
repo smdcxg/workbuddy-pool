@@ -36,6 +36,8 @@ export function RefreshWorkBuddyToken():Promise<wb.Status>;
 
 export function SetModelAliases(arg1:Array<hub.ModelAlias>):Promise<void>;
 
+export function SetTrayIcon(arg1:Array<number>):Promise<void>;
+
 export function StartWorkBuddyBridge():Promise<void>;
 
 export function StopWorkBuddyBridge():Promise<void>;
@@ -56,6 +58,8 @@ export function WorkBuddyAccounts():Promise<Array<wb.AccountView>>;
 
 export function WorkBuddyAddAccount(arg1:wb.Account):Promise<wb.AccountView>;
 
+export function WorkBuddyAutoStart():Promise<boolean>;
+
 export function WorkBuddyCaptureDesktop():Promise<core.DesktopInfo>;
 
 export function WorkBuddyCaptureInstallCA():Promise<core.CaptureStatus>;
@@ -70,17 +74,23 @@ export function WorkBuddyCaptureStop():Promise<core.CaptureStatus>;
 
 export function WorkBuddyCaptureUninstallCA():Promise<core.CaptureStatus>;
 
+export function WorkBuddyCheckUpdate():Promise<string>;
+
 export function WorkBuddyCheckinStatus():Promise<Array<wb.AccountCheckin>>;
 
 export function WorkBuddyClaimDaily():Promise<Array<wb.ClaimResult>>;
+
+export function WorkBuddyCloseToTray():Promise<boolean>;
 
 export function WorkBuddyDataDir():Promise<string>;
 
 export function WorkBuddyDeleteAccounts(arg1:Array<string>):Promise<void>;
 
-export function WorkBuddyExportAccount(arg1:string):Promise<string>;
+export function WorkBuddyExportAccount(arg1:string,arg2:boolean):Promise<string>;
 
 export function WorkBuddyImportLocal():Promise<wb.ImportResult>;
+
+export function WorkBuddyModelPrices():Promise<Record<string, hub.ModelPrice>>;
 
 export function WorkBuddyModels():Promise<Array<wb.ModelInfo>>;
 
@@ -89,6 +99,8 @@ export function WorkBuddyNormalizeProxy(arg1:string,arg2:string):Promise<string>
 export function WorkBuddyOpenDataDir():Promise<void>;
 
 export function WorkBuddyPasteImport(arg1:string):Promise<wb.ImportResult>;
+
+export function WorkBuddyRecentRequests():Promise<Array<hub.ChatRecord>>;
 
 export function WorkBuddyRefreshCredits():Promise<Array<wb.AccountCredit>>;
 
@@ -100,10 +112,20 @@ export function WorkBuddySetActiveAccount(arg1:string):Promise<void>;
 
 export function WorkBuddySetAutoCheckin(arg1:boolean):Promise<void>;
 
+export function WorkBuddySetAutoStart(arg1:boolean):Promise<void>;
+
+export function WorkBuddySetCloseToTray(arg1:boolean):Promise<void>;
+
 export function WorkBuddySetLanAccess(arg1:boolean):Promise<string>;
+
+export function WorkBuddySetModelPrices(arg1:Record<string, hub.ModelPrice>):Promise<void>;
+
+export function WorkBuddySetRequireKeyLoopback(arg1:boolean):Promise<string>;
 
 export function WorkBuddyStatus():Promise<wb.Status>;
 
 export function WorkBuddyTestProxy(arg1:string):Promise<wb.ProxyProbe>;
 
 export function WorkBuddyUpdateAccount(arg1:string,arg2:wb.Patch):Promise<void>;
+
+export function WorkBuddyUsage(arg1:number):Promise<Array<hub.UsageDay>>;

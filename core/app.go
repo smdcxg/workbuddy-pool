@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +22,11 @@ import (
 )
 
 const listenAddr = "127.0.0.1:8800"
+
+// buildVersion 由发布构建通过 -ldflags -X 覆盖。
+var buildVersion = "1.2.1"
+
+const releasesLatestURL = "https://api.github.com/repos/smdcxg/workbuddy-pool/releases/latest"
 
 // LogEntry 是界面日志条目。
 type LogEntry struct {
@@ -44,6 +51,11 @@ type App struct {
 
 	claimMu   sync.Mutex
 	claimStop chan struct{}
+
+	updLatest string
+	updURL    string
+
+	closeToTray bool
 }
 
 func NewApp() *App {
@@ -67,12 +79,17 @@ func NewApp() *App {
 	a.hub = hub.NewHub(dataDir, a.wb, a.qd, a.tr, func(format string, args ...any) {
 		a.log("info", fmt.Sprintf(format, args...))
 	})
+	a.loadUISettings()
 	return a
 }
 
 func (a *App) Startup(ctx context.Context) {
 	a.ctx = ctx
 	a.log("info", "多平台号池客户端启动，数据目录："+a.dataDir)
+	go a.checkUpdate()
+	if a.closeToTray {
+		a.startTray()
+	}
 	a.hub.ApplyActive()
 	total := len(a.wb.Accounts())
 	if a.qd != nil {
@@ -285,14 +302,23 @@ func (a *App) unifiedStatus() wb.Status {
 	st.BaseURL = "http://127.0.0.1:" + port + "/v1"
 	st.Running = a.hub.Running()
 	lanOn, lanToken := a.hub.LanAccess()
+	requireKey := a.hub.RequireKeyLoopback()
 	st.LanAccess = lanOn
+	st.RequireKey = requireKey
 	if lanOn && (strings.HasPrefix(addr, "[::]:") || strings.HasPrefix(addr, "0.0.0.0:")) {
 		st.Addr = "0.0.0.0:" + port
 	}
 	if lanOn {
-		st.LanToken = lanToken
 		st.LanURLs = a.hub.LanURLs()
 	}
+	if lanOn || requireKey {
+		st.LanToken = lanToken
+	}
+	st.Version = buildVersion
+	a.mu.Lock()
+	st.UpdateLatest = a.updLatest
+	st.UpdateURL = a.updURL
+	a.mu.Unlock()
 	st.ActiveAccount = a.hub.Active()
 	st.ModelCount = len(a.hub.Models())
 	st.AutoCheckin = a.wb.AutoCheckinEnabled()
@@ -377,6 +403,130 @@ func (a *App) WorkBuddyRegenerateLanKey() (string, error) {
 	a.log("info", "局域网访问 Key 已重新生成")
 	a.emitWB()
 	return token, nil
+}
+
+// WorkBuddySetRequireKeyLoopback 开关「本机回环也校验 Key」，开启时返回当前访问 Key。
+func (a *App) WorkBuddySetRequireKeyLoopback(enabled bool) (string, error) {
+	token, err := a.hub.SetRequireKeyLoopback(enabled)
+	if err == nil {
+		if enabled {
+			a.log("info", "已开启本机请求 Key 校验：回环地址也需 Key")
+		} else {
+			a.log("info", "已关闭本机请求 Key 校验")
+		}
+		a.emitWB()
+	}
+	return token, err
+}
+
+// WorkBuddyRecentRequests 返回统一网关最近请求记录（内存，重启清空）。
+func (a *App) WorkBuddyRecentRequests() []hub.ChatRecord { return a.hub.RecentRequests() }
+
+// WorkBuddyUsage 返回最近 days 天的用量与费用估算。
+func (a *App) WorkBuddyUsage(days int) []hub.UsageDay { return a.hub.Usage(days) }
+
+// WorkBuddyModelPrices 返回模型单价（每百万 token）。
+func (a *App) WorkBuddyModelPrices() map[string]hub.ModelPrice { return a.hub.ModelPrices() }
+
+// WorkBuddySetModelPrices 保存模型单价。
+func (a *App) WorkBuddySetModelPrices(prices map[string]hub.ModelPrice) error {
+	if err := a.hub.SetModelPrices(prices); err != nil {
+		return err
+	}
+	a.emitWB()
+	return nil
+}
+
+// WorkBuddyCheckUpdate 主动检查新版本，返回最新版本 tag；没有更新时返回空串。
+func (a *App) WorkBuddyCheckUpdate() string {
+	a.checkUpdate()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.updLatest
+}
+
+// WorkBuddyAutoStart 返回是否已设置开机自启。
+func (a *App) WorkBuddyAutoStart() bool { return autoStartEnabled() }
+
+// WorkBuddySetAutoStart 设置开机自启（HKCU Run 项）。
+func (a *App) WorkBuddySetAutoStart(enabled bool) error {
+	if err := setAutoStart(enabled); err != nil {
+		return err
+	}
+	if enabled {
+		a.log("info", "已开启开机自启")
+	} else {
+		a.log("info", "已关闭开机自启")
+	}
+	return nil
+}
+
+// checkUpdate 查询 GitHub Releases 最新版本；失败静默（离线不影响使用）。
+func (a *App) checkUpdate() {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releasesLatestURL, nil)
+	if err != nil {
+		return
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "WorkBuddyPool/"+buildVersion)
+	resp, err := (&http.Client{Timeout: 12 * time.Second}).Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return
+	}
+	var rel struct {
+		TagName string `json:"tag_name"`
+		HTMLURL string `json:"html_url"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&rel) != nil {
+		return
+	}
+	tag := strings.TrimSpace(rel.TagName)
+	if tag == "" || !semverLess(buildVersion, tag) {
+		return
+	}
+	a.mu.Lock()
+	a.updLatest = tag
+	a.updURL = rel.HTMLURL
+	a.mu.Unlock()
+	a.log("info", fmt.Sprintf("发现新版本 %s（当前 v%s），见「设置 → 关于」", tag, buildVersion))
+}
+
+// semverLess 比较 cur < tag（支持 v 前缀与 x.y.z 形式）。
+func semverLess(cur, tag string) bool {
+	parse := func(s string) []int {
+		s = strings.TrimPrefix(strings.TrimSpace(s), "v")
+		if i := strings.IndexAny(s, "-+"); i >= 0 {
+			s = s[:i]
+		}
+		out := []int{0, 0, 0}
+		for i, p := range strings.SplitN(s, ".", 3) {
+			if i > 2 {
+				break
+			}
+			n := 0
+			for _, r := range p {
+				if r < '0' || r > '9' {
+					break
+				}
+				n = n*10 + int(r-'0')
+			}
+			out[i] = n
+		}
+		return out
+	}
+	a, b := parse(cur), parse(tag)
+	for i := 0; i < 3; i++ {
+		if b[i] != a[i] {
+			return b[i] > a[i]
+		}
+	}
+	return false
 }
 
 func (a *App) WorkBuddyStatus() wb.Status { return a.unifiedStatus() }
@@ -602,7 +752,8 @@ func (a *App) WorkBuddyAccounts() []wb.AccountView {
 }
 
 // WorkBuddyExportAccount 返回单个账号的完整 JSON（含凭据与代理），用于换机迁移导入码。
-func (a *App) WorkBuddyExportAccount(id string) (string, error) {
+// WorkBuddyExportAccount 返回单个账号的导入码；includeProxy=false 时去掉代理配置。
+func (a *App) WorkBuddyExportAccount(id string, includeProxy bool) (string, error) {
 	var code string
 	var err error
 	if strings.HasPrefix(id, "q") && a.qd != nil {
@@ -612,10 +763,24 @@ func (a *App) WorkBuddyExportAccount(id string) (string, error) {
 	} else {
 		code, err = a.wb.ExportAccountJSON(id)
 	}
-	if err == nil {
-		a.log("info", "已导出账号导入码（含凭据与代理）")
+	if err != nil {
+		return "", err
 	}
-	return code, err
+	if !includeProxy {
+		var m map[string]any
+		if json.Unmarshal([]byte(code), &m) == nil {
+			delete(m, "proxy")
+			if raw, merr := json.MarshalIndent(m, "", "  "); merr == nil {
+				code = string(raw)
+			}
+		}
+	}
+	if includeProxy {
+		a.log("info", "已导出账号导入码（含凭据与代理）")
+	} else {
+		a.log("info", "已导出账号导入码（不含代理）")
+	}
+	return code, nil
 }
 
 // WorkBuddyNormalizeProxy 把「IP / 端口 / 账号 / 密码」等写法统一成代理 URL，供界面预览与校验。

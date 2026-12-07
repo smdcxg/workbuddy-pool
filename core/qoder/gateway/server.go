@@ -221,6 +221,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer result.Body.Close()
+	if result.Account != nil && result.Account.UID != "" {
+		w.Header().Set("X-WorkBuddy-Account", result.Account.UID)
+	}
 
 	if probe.Stream {
 		s.relayStream(w, result, req.Model)

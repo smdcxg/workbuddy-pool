@@ -37,10 +37,15 @@ type Hub struct {
 	running bool
 	addr    string
 
-	active    string
-	aliases   []ModelAlias
-	lanAccess bool
-	lanToken  string
+	active     string
+	aliases    []ModelAlias
+	lanAccess  bool
+	lanToken   string
+	requireKey bool // 本机回环也要求访问 Key
+
+	modelPrices map[string]ModelPrice
+	records     []ChatRecord
+	usage       *usageStore
 
 	requests int64
 	errors   int64
@@ -50,11 +55,15 @@ type Hub struct {
 	client *http.Client
 }
 
+const recordsMax = 200
+
 type diskSettings struct {
-	ActiveAccount string       `json:"activeAccount,omitempty"`
-	ModelAliases  []ModelAlias `json:"modelAliases,omitempty"`
-	LanAccess     bool         `json:"lanAccess,omitempty"`
-	LanToken      string       `json:"lanToken,omitempty"`
+	ActiveAccount      string                `json:"activeAccount,omitempty"`
+	ModelAliases       []ModelAlias          `json:"modelAliases,omitempty"`
+	LanAccess          bool                  `json:"lanAccess,omitempty"`
+	LanToken           string                `json:"lanToken,omitempty"`
+	RequireKeyLoopback bool                  `json:"requireKeyLoopback,omitempty"`
+	ModelPrices        map[string]ModelPrice `json:"modelPrices,omitempty"`
 }
 
 func NewHub(dataDir string, wbBridge *wb.Bridge, qd *qoder.Manager, tr *trae.Manager, logf func(string, ...any)) *Hub {
@@ -62,12 +71,14 @@ func NewHub(dataDir string, wbBridge *wb.Bridge, qd *qoder.Manager, tr *trae.Man
 		logf = func(string, ...any) {}
 	}
 	h := &Hub{
-		dataDir: dataDir,
-		path:    filepath.Join(dataDir, "hub.json"),
-		wb:      wbBridge,
-		qd:      qd,
-		tr:      tr,
-		logf:    logf,
+		dataDir:     dataDir,
+		path:        filepath.Join(dataDir, "hub.json"),
+		wb:          wbBridge,
+		qd:          qd,
+		tr:          tr,
+		logf:        logf,
+		modelPrices: map[string]ModelPrice{},
+		usage:       newUsageStore(dataDir),
 		client: &http.Client{Timeout: 0, Transport: &http.Transport{
 			Proxy:              nil,
 			MaxIdleConns:       64,
@@ -91,11 +102,22 @@ func (h *Hub) load() {
 		h.aliases = s.ModelAliases
 		h.lanAccess = s.LanAccess
 		h.lanToken = strings.TrimSpace(s.LanToken)
+		h.requireKey = s.RequireKeyLoopback
+		if s.ModelPrices != nil {
+			h.modelPrices = s.ModelPrices
+		}
 	}
 }
 
 func (h *Hub) saveLocked() error {
-	s := diskSettings{ActiveAccount: h.active, ModelAliases: h.aliases, LanAccess: h.lanAccess, LanToken: h.lanToken}
+	s := diskSettings{
+		ActiveAccount:      h.active,
+		ModelAliases:       h.aliases,
+		LanAccess:          h.lanAccess,
+		LanToken:           h.lanToken,
+		RequireKeyLoopback: h.requireKey,
+		ModelPrices:        h.modelPrices,
+	}
 	raw, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
@@ -201,6 +223,12 @@ func (h *Hub) SetAliases(list []ModelAlias) error {
 		a.WorkBuddy = strings.TrimSpace(a.WorkBuddy)
 		a.Qoder = strings.TrimSpace(a.Qoder)
 		a.Trae = strings.TrimSpace(a.Trae)
+		a.Platform = strings.ToLower(strings.TrimSpace(a.Platform))
+		switch a.Platform {
+		case "workbuddy", "qoder", "trae":
+		default:
+			a.Platform = ""
+		}
 		out = append(out, a)
 	}
 	h.mu.Lock()
@@ -276,14 +304,32 @@ func (h *Hub) Models() []ModelView {
 	seenID := map[string]bool{}
 	for _, a := range aliases {
 		platforms := []string{}
-		if a.WorkBuddy != "" {
-			platforms = append(platforms, "workbuddy")
-		}
-		if a.Qoder != "" {
-			platforms = append(platforms, "qoder")
-		}
-		if a.Trae != "" {
-			platforms = append(platforms, "trae")
+		if a.Platform != "" {
+			// 固定平台：只展示实际会路由到的平台。
+			switch a.Platform {
+			case "workbuddy":
+				if a.WorkBuddy != "" {
+					platforms = append(platforms, "workbuddy")
+				}
+			case "qoder":
+				if a.Qoder != "" {
+					platforms = append(platforms, "qoder")
+				}
+			case "trae":
+				if a.Trae != "" {
+					platforms = append(platforms, "trae")
+				}
+			}
+		} else {
+			if a.WorkBuddy != "" {
+				platforms = append(platforms, "workbuddy")
+			}
+			if a.Qoder != "" {
+				platforms = append(platforms, "qoder")
+			}
+			if a.Trae != "" {
+				platforms = append(platforms, "trae")
+			}
 		}
 		out = append(out, ModelView{ID: a.ID, Object: "model", OwnedBy: "workbuddy-pool", Name: nonEmpty(a.Name, a.ID), Platforms: platforms})
 		seenID[strings.ToLower(a.ID)] = true
@@ -313,6 +359,21 @@ func (h *Hub) resolveModel(model string) (platform, native string, err error) {
 	for _, a := range aliases {
 		if strings.EqualFold(a.ID, raw) || strings.EqualFold(nonEmpty(a.Name, a.ID), raw) {
 			src := modelSource{wbID: a.WorkBuddy, qdID: a.Qoder, traeID: a.Trae}
+			if a.Platform != "" {
+				native := ""
+				switch a.Platform {
+				case "workbuddy":
+					native = src.wbID
+				case "qoder":
+					native = src.qdID
+				case "trae":
+					native = src.traeID
+				}
+				if native == "" {
+					return "", "", fmt.Errorf("模型 %s 固定到 %s，但未配置该平台的原生模型", a.ID, platformLabel(a.Platform))
+				}
+				return a.Platform, native, nil
+			}
 			return h.pickPlatform(src, active, raw)
 		}
 	}
@@ -500,6 +561,79 @@ func (h *Hub) LanAccess() (bool, string) {
 	return h.lanAccess, h.lanToken
 }
 
+// RequireKeyLoopback 返回本机回环是否也要求访问 Key。
+func (h *Hub) RequireKeyLoopback() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.requireKey
+}
+
+// SetRequireKeyLoopback 开启/关闭「本机也校验 Key」；开启时若没有 Key 会自动生成。返回当前 Key。
+func (h *Hub) SetRequireKeyLoopback(enabled bool) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.requireKey = enabled
+	if enabled && h.lanToken == "" {
+		h.lanToken = newLanToken()
+	}
+	return h.lanToken, h.saveLocked()
+}
+
+// ModelPrices 返回模型单价的副本。
+func (h *Hub) ModelPrices() map[string]ModelPrice {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make(map[string]ModelPrice, len(h.modelPrices))
+	for k, v := range h.modelPrices {
+		out[k] = v
+	}
+	return out
+}
+
+// SetModelPrices 覆盖模型单价并落盘；key 为模型名（不区分大小写），单价按每百万 token。
+func (h *Hub) SetModelPrices(prices map[string]ModelPrice) error {
+	out := map[string]ModelPrice{}
+	for k, v := range prices {
+		k = strings.TrimSpace(k)
+		if k == "" || v.In < 0 || v.Out < 0 {
+			continue
+		}
+		out[k] = v
+	}
+	h.mu.Lock()
+	h.modelPrices = out
+	err := h.saveLocked()
+	h.mu.Unlock()
+	return err
+}
+
+// RecentRequests 返回最近请求记录（最新在前）。
+func (h *Hub) RecentRequests() []ChatRecord {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]ChatRecord(nil), h.records...)
+}
+
+// Usage 返回最近 days 天的用量与费用估算。
+func (h *Hub) Usage(days int) []UsageDay {
+	prices := h.ModelPrices()
+	return h.usage.View(prices, days)
+}
+
+func (h *Hub) addRecord(rec ChatRecord) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.records = append([]ChatRecord{rec}, h.records...)
+	if len(h.records) > recordsMax {
+		h.records = h.records[:recordsMax]
+	}
+}
+
+func (h *Hub) addUsage(platform, model string, tu tokenUsage) {
+	h.usage.Add(platform, model, tu, time.Now())
+	h.usage.Flush(false)
+}
+
 // LanURLs 返回本机所有可用的局域网 Base URL。
 func (h *Hub) LanURLs() []string {
 	h.mu.Lock()
@@ -571,20 +705,29 @@ func requestToken(r *http.Request) string {
 // authMiddleware 本机免 Key；局域网请求必须带访问 Key（healthz 除外）。
 func (h *Hub) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" || isLoopbackRemote(r.RemoteAddr) {
+		if r.URL.Path == "/healthz" {
 			next.ServeHTTP(w, r)
 			return
 		}
+		loopback := isLoopbackRemote(r.RemoteAddr)
 		h.mu.Lock()
-		enabled, token := h.lanAccess, h.lanToken
+		enabled, token, requireKey := h.lanAccess, h.lanToken, h.requireKey
 		h.mu.Unlock()
-		if !enabled {
+		if loopback && !requireKey {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if !loopback && !enabled {
 			writeErr(w, 403, "局域网访问未开启")
 			return
 		}
 		got := requestToken(r)
 		if token == "" || got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
-			writeErr(w, 401, "需要局域网访问 Key：Authorization: Bearer <key> 或 X-API-Key")
+			msg := "需要局域网访问 Key：Authorization: Bearer <key> 或 X-API-Key"
+			if loopback {
+				msg = "已开启本机 Key 校验：请带 Authorization: Bearer <key> 或 X-API-Key"
+			}
+			writeErr(w, 401, msg)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -669,6 +812,7 @@ func (h *Hub) Stop(ctx context.Context) error {
 	if h.tr != nil {
 		_ = h.tr.StopGateway(ctx)
 	}
+	h.usage.Flush(true)
 	return nil
 }
 
@@ -747,43 +891,55 @@ func (h *Hub) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 405, "仅支持 POST")
 		return
 	}
+	started := time.Now()
+	var model string
+	var stream bool
+	fail := func(rec ChatRecord, msg string) {
+		h.record(false, msg)
+		rec.Model = model
+		rec.Stream = stream
+		rec.Err = msg
+		rec.DurationMs = time.Since(started).Milliseconds()
+		rec.At = time.Now().Format("01-02 15:04:05")
+		h.addRecord(rec)
+	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
 	if err != nil {
 		writeErr(w, 400, "读取请求失败: "+err.Error())
-		h.record(false, err.Error())
+		fail(ChatRecord{}, err.Error())
 		return
 	}
 	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(body, &payload); err != nil {
 		writeErr(w, 400, "请求体不是合法 JSON: "+err.Error())
-		h.record(false, err.Error())
+		fail(ChatRecord{}, err.Error())
 		return
 	}
-	var model string
 	_ = json.Unmarshal(payload["model"], &model)
+	_ = json.Unmarshal(payload["stream"], &stream)
 	platform, native, err := h.resolveModel(model)
 	if err != nil {
 		writeErr(w, 400, err.Error())
-		h.record(false, err.Error())
+		fail(ChatRecord{}, err.Error())
 		return
 	}
 	base, err := h.platformBase(platform)
 	if err != nil {
 		writeErr(w, 503, err.Error())
-		h.record(false, err.Error())
+		fail(ChatRecord{Native: native, Platform: platform}, err.Error())
 		return
 	}
 	payload["model"], _ = json.Marshal(native)
 	out, err := json.Marshal(payload)
 	if err != nil {
 		writeErr(w, 500, err.Error())
-		h.record(false, err.Error())
+		fail(ChatRecord{Native: native, Platform: platform}, err.Error())
 		return
 	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, base+"/v1/chat/completions", strings.NewReader(string(out)))
 	if err != nil {
 		writeErr(w, 500, err.Error())
-		h.record(false, err.Error())
+		fail(ChatRecord{Native: native, Platform: platform}, err.Error())
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -793,7 +949,7 @@ func (h *Hub) handleChat(w http.ResponseWriter, r *http.Request) {
 	resp, err := h.client.Do(req)
 	if err != nil {
 		writeErr(w, 502, "平台网关不可达: "+err.Error())
-		h.record(false, err.Error())
+		fail(ChatRecord{Native: native, Platform: platform}, err.Error())
 		return
 	}
 	defer resp.Body.Close()
@@ -803,11 +959,13 @@ func (h *Hub) handleChat(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-WorkBuddy-Platform", platform)
 	w.Header().Set("X-WorkBuddy-Model", native)
 	w.WriteHeader(resp.StatusCode)
+	tap := newUsageTap(stream)
 	flusher, _ := w.(http.Flusher)
 	buf := make([]byte, 32*1024)
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
+			tap.Write(buf[:n])
 			if _, werr := w.Write(buf[:n]); werr != nil {
 				break
 			}
@@ -819,11 +977,36 @@ func (h *Hub) handleChat(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	usage := tap.Usage()
+	rec := ChatRecord{
+		At:         time.Now().Format("01-02 15:04:05"),
+		Model:      model,
+		Native:     native,
+		Platform:   platform,
+		Account:    shortID(resp.Header.Get("X-WorkBuddy-Account")),
+		Status:     resp.StatusCode,
+		DurationMs: time.Since(started).Milliseconds(),
+		Prompt:     usage.Prompt,
+		Completion: usage.Completion,
+		Total:      usage.Total,
+		Stream:     stream,
+	}
 	if resp.StatusCode == 200 {
 		h.record(true, "")
+		h.addUsage(platform, model, usage)
 	} else {
-		h.record(false, fmt.Sprintf("%s HTTP %d", platform, resp.StatusCode))
+		rec.Err = fmt.Sprintf("%s HTTP %d", platform, resp.StatusCode)
+		h.record(false, rec.Err)
 	}
+	h.addRecord(rec)
+}
+
+func shortID(id string) string {
+	id = strings.TrimSpace(id)
+	if len(id) > 10 {
+		return id[:8] + "…"
+	}
+	return id
 }
 
 func (h *Hub) record(ok bool, errMsg string) {

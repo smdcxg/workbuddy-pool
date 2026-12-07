@@ -69,12 +69,47 @@ export namespace core {
 
 export namespace hub {
 	
+	export class ChatRecord {
+	    at: string;
+	    model: string;
+	    native?: string;
+	    platform?: string;
+	    account?: string;
+	    status: number;
+	    durationMs: number;
+	    promptTokens?: number;
+	    completionTokens?: number;
+	    totalTokens?: number;
+	    stream?: boolean;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ChatRecord(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.at = source["at"];
+	        this.model = source["model"];
+	        this.native = source["native"];
+	        this.platform = source["platform"];
+	        this.account = source["account"];
+	        this.status = source["status"];
+	        this.durationMs = source["durationMs"];
+	        this.promptTokens = source["promptTokens"];
+	        this.completionTokens = source["completionTokens"];
+	        this.totalTokens = source["totalTokens"];
+	        this.stream = source["stream"];
+	        this.error = source["error"];
+	    }
+	}
 	export class ModelAlias {
 	    id: string;
 	    name?: string;
 	    workbuddy?: string;
 	    qoder?: string;
 	    trae?: string;
+	    platform?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ModelAlias(source);
@@ -87,6 +122,7 @@ export namespace hub {
 	        this.workbuddy = source["workbuddy"];
 	        this.qoder = source["qoder"];
 	        this.trae = source["trae"];
+	        this.platform = source["platform"];
 	    }
 	}
 	export class ModelOption {
@@ -124,6 +160,72 @@ export namespace hub {
 	        this.name = source["name"];
 	        this.platforms = source["platforms"];
 	    }
+	}
+	export class UsageRow {
+	    platform: string;
+	    model: string;
+	    requests: number;
+	    promptTokens: number;
+	    completionTokens: number;
+	    totalTokens: number;
+	    cost: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new UsageRow(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.platform = source["platform"];
+	        this.model = source["model"];
+	        this.requests = source["requests"];
+	        this.promptTokens = source["promptTokens"];
+	        this.completionTokens = source["completionTokens"];
+	        this.totalTokens = source["totalTokens"];
+	        this.cost = source["cost"];
+	    }
+	}
+	export class UsageDay {
+	    date: string;
+	    requests: number;
+	    promptTokens: number;
+	    completionTokens: number;
+	    totalTokens: number;
+	    cost: number;
+	    rows: UsageRow[];
+	
+	    static createFrom(source: any = {}) {
+	        return new UsageDay(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.date = source["date"];
+	        this.requests = source["requests"];
+	        this.promptTokens = source["promptTokens"];
+	        this.completionTokens = source["completionTokens"];
+	        this.totalTokens = source["totalTokens"];
+	        this.cost = source["cost"];
+	        this.rows = this.convertValues(source["rows"], UsageRow);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }
@@ -569,6 +671,10 @@ export namespace wb {
 	    lanAccess: boolean;
 	    lanToken?: string;
 	    lanURLs?: string[];
+	    requireKeyLoopback: boolean;
+	    version?: string;
+	    updateLatest?: string;
+	    updateURL?: string;
 	    upstream: string;
 	    secretsPath: string;
 	    accountsPath: string;
@@ -610,6 +716,10 @@ export namespace wb {
 	        this.lanAccess = source["lanAccess"];
 	        this.lanToken = source["lanToken"];
 	        this.lanURLs = source["lanURLs"];
+	        this.requireKeyLoopback = source["requireKeyLoopback"];
+	        this.version = source["version"];
+	        this.updateLatest = source["updateLatest"];
+	        this.updateURL = source["updateURL"];
 	        this.upstream = source["upstream"];
 	        this.secretsPath = source["secretsPath"];
 	        this.accountsPath = source["accountsPath"];

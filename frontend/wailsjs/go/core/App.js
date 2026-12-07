@@ -62,6 +62,10 @@ export function SetModelAliases(arg1) {
   return window['go']['core']['App']['SetModelAliases'](arg1);
 }
 
+export function SetTrayIcon(arg1) {
+  return window['go']['core']['App']['SetTrayIcon'](arg1);
+}
+
 export function StartWorkBuddyBridge() {
   return window['go']['core']['App']['StartWorkBuddyBridge']();
 }
@@ -102,6 +106,10 @@ export function WorkBuddyAddAccount(arg1) {
   return window['go']['core']['App']['WorkBuddyAddAccount'](arg1);
 }
 
+export function WorkBuddyAutoStart() {
+  return window['go']['core']['App']['WorkBuddyAutoStart']();
+}
+
 export function WorkBuddyCaptureDesktop() {
   return window['go']['core']['App']['WorkBuddyCaptureDesktop']();
 }
@@ -130,12 +138,20 @@ export function WorkBuddyCaptureUninstallCA() {
   return window['go']['core']['App']['WorkBuddyCaptureUninstallCA']();
 }
 
+export function WorkBuddyCheckUpdate() {
+  return window['go']['core']['App']['WorkBuddyCheckUpdate']();
+}
+
 export function WorkBuddyCheckinStatus() {
   return window['go']['core']['App']['WorkBuddyCheckinStatus']();
 }
 
 export function WorkBuddyClaimDaily() {
   return window['go']['core']['App']['WorkBuddyClaimDaily']();
+}
+
+export function WorkBuddyCloseToTray() {
+  return window['go']['core']['App']['WorkBuddyCloseToTray']();
 }
 
 export function WorkBuddyDataDir() {
@@ -146,12 +162,16 @@ export function WorkBuddyDeleteAccounts(arg1) {
   return window['go']['core']['App']['WorkBuddyDeleteAccounts'](arg1);
 }
 
-export function WorkBuddyExportAccount(arg1) {
-  return window['go']['core']['App']['WorkBuddyExportAccount'](arg1);
+export function WorkBuddyExportAccount(arg1, arg2) {
+  return window['go']['core']['App']['WorkBuddyExportAccount'](arg1, arg2);
 }
 
 export function WorkBuddyImportLocal() {
   return window['go']['core']['App']['WorkBuddyImportLocal']();
+}
+
+export function WorkBuddyModelPrices() {
+  return window['go']['core']['App']['WorkBuddyModelPrices']();
 }
 
 export function WorkBuddyModels() {
@@ -168,6 +188,10 @@ export function WorkBuddyOpenDataDir() {
 
 export function WorkBuddyPasteImport(arg1) {
   return window['go']['core']['App']['WorkBuddyPasteImport'](arg1);
+}
+
+export function WorkBuddyRecentRequests() {
+  return window['go']['core']['App']['WorkBuddyRecentRequests']();
 }
 
 export function WorkBuddyRefreshCredits() {
@@ -190,8 +214,24 @@ export function WorkBuddySetAutoCheckin(arg1) {
   return window['go']['core']['App']['WorkBuddySetAutoCheckin'](arg1);
 }
 
+export function WorkBuddySetAutoStart(arg1) {
+  return window['go']['core']['App']['WorkBuddySetAutoStart'](arg1);
+}
+
+export function WorkBuddySetCloseToTray(arg1) {
+  return window['go']['core']['App']['WorkBuddySetCloseToTray'](arg1);
+}
+
 export function WorkBuddySetLanAccess(arg1) {
   return window['go']['core']['App']['WorkBuddySetLanAccess'](arg1);
+}
+
+export function WorkBuddySetModelPrices(arg1) {
+  return window['go']['core']['App']['WorkBuddySetModelPrices'](arg1);
+}
+
+export function WorkBuddySetRequireKeyLoopback(arg1) {
+  return window['go']['core']['App']['WorkBuddySetRequireKeyLoopback'](arg1);
 }
 
 export function WorkBuddyStatus() {
@@ -204,4 +244,8 @@ export function WorkBuddyTestProxy(arg1) {
 
 export function WorkBuddyUpdateAccount(arg1, arg2) {
   return window['go']['core']['App']['WorkBuddyUpdateAccount'](arg1, arg2);
+}
+
+export function WorkBuddyUsage(arg1) {
+  return window['go']['core']['App']['WorkBuddyUsage'](arg1);
 }

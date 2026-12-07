@@ -6,12 +6,58 @@ import (
 )
 
 // ModelAlias 是自定义模型：一个客户端模型名映射到各平台的原生模型 ID。
+// Platform 非空时表示固定走该平台（workbuddy/qoder/trae），不再跟随置顶账号。
 type ModelAlias struct {
 	ID        string `json:"id"`
 	Name      string `json:"name,omitempty"`
 	WorkBuddy string `json:"workbuddy,omitempty"`
 	Qoder     string `json:"qoder,omitempty"`
 	Trae      string `json:"trae,omitempty"`
+	Platform  string `json:"platform,omitempty"`
+}
+
+// ModelPrice 是模型单价（每百万 token，币种由用户自行统一）。
+type ModelPrice struct {
+	In  float64 `json:"in"`
+	Out float64 `json:"out"`
+}
+
+// ChatRecord 是统一网关最近一次请求的记录（内存环，重启清空）。
+type ChatRecord struct {
+	At         string `json:"at"`
+	Model      string `json:"model"`
+	Native     string `json:"native,omitempty"`
+	Platform   string `json:"platform,omitempty"`
+	Account    string `json:"account,omitempty"`
+	Status     int    `json:"status"`
+	DurationMs int64  `json:"durationMs"`
+	Prompt     int    `json:"promptTokens,omitempty"`
+	Completion int    `json:"completionTokens,omitempty"`
+	Total      int    `json:"totalTokens,omitempty"`
+	Stream     bool   `json:"stream,omitempty"`
+	Err        string `json:"error,omitempty"`
+}
+
+// UsageRow 是按平台+模型聚合的用量行。
+type UsageRow struct {
+	Platform   string  `json:"platform"`
+	Model      string  `json:"model"`
+	Requests   int64   `json:"requests"`
+	Prompt     int64   `json:"promptTokens"`
+	Completion int64   `json:"completionTokens"`
+	Total      int64   `json:"totalTokens"`
+	Cost       float64 `json:"cost"`
+}
+
+// UsageDay 是某一天的用量汇总，Rows 按 token 总量降序。
+type UsageDay struct {
+	Date       string     `json:"date"`
+	Requests   int64      `json:"requests"`
+	Prompt     int64      `json:"promptTokens"`
+	Completion int64      `json:"completionTokens"`
+	Total      int64      `json:"totalTokens"`
+	Cost       float64    `json:"cost"`
+	Rows       []UsageRow `json:"rows"`
 }
 
 // ModelView 是 /v1/models 输出的合并后模型。
@@ -44,6 +90,18 @@ func normalizeModelName(s string) string {
 		}
 	}
 	return b.String()
+}
+
+func platformLabel(p string) string {
+	switch p {
+	case "workbuddy":
+		return "WorkBuddy"
+	case "qoder":
+		return "Qoder"
+	case "trae":
+		return "Trae CN"
+	}
+	return p
 }
 
 func nonEmpty(vv ...string) string {

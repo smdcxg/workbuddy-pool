@@ -227,11 +227,13 @@ export default function Accounts({ st, refresh, notify }) {
   };
 
   // 导出导入码：完整账号 JSON（含凭据与代理），在另一台机器「粘贴导入」即可。
-  const exportAcc = async (acc) => {
+  const exportAcc = async (acc, includeProxy = true) => {
     try {
-      const code = await Api.WorkBuddyExportAccount(acc.id);
+      const code = await Api.WorkBuddyExportAccount(acc.id, includeProxy);
       const ok = await copyText(code);
-      notify(ok ? "导入码已复制（含账号凭据与代理），到目标机器粘贴导入" : "复制失败，请重试");
+      notify(ok
+        ? (includeProxy ? "导入码已复制（含账号凭据与代理），到目标机器粘贴导入" : "导入码已复制（含凭据、不含代理），目标机器导入后需重配代理")
+        : "复制失败，请重试");
     } catch (e) {
       notify("导出失败: " + e);
     }
@@ -448,7 +450,8 @@ export default function Accounts({ st, refresh, notify }) {
                           { label: "配置代理", hint: a.proxy ? "已配置" : "直连", onClick: () => openProxy(a) },
                           { label: a.active ? "恢复自动轮询" : "设为当前消耗", disabled: !a.enabled && !a.active, onClick: () => setActive(a.active ? "" : a.id) },
                           { sep: true },
-                          { label: "导出导入码", onClick: () => exportAcc(a) },
+                          { label: "导出导入码", onClick: () => exportAcc(a, true) },
+                          { label: "导出（不含代理）", onClick: () => exportAcc(a, false) },
                           { label: "删除账号", danger: true, onClick: () => del(a) },
                         ]}
                       />

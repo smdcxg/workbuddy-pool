@@ -18,8 +18,12 @@ var assets embed.FS
 //go:embed build/appicon.png
 var icon []byte
 
+//go:embed build/windows/icon.ico
+var trayIcon []byte
+
 func main() {
 	app := core.NewApp()
+	app.SetTrayIcon(trayIcon)
 
 	err := wails.Run(&options.App{
 		Title:     "统一号池（WorkBuddy + Qoder + Trae）",
@@ -33,6 +37,7 @@ func main() {
 		BackgroundColour: &options.RGBA{R: 15, G: 17, B: 23, A: 1},
 		OnStartup:        app.Startup,
 		OnShutdown:       app.Shutdown,
+		OnBeforeClose:    app.BeforeClose,
 		Bind: []interface{}{
 			app,
 		},

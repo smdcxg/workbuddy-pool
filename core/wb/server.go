@@ -33,6 +33,10 @@ type Status struct {
 	LanAccess      bool             `json:"lanAccess"`
 	LanToken       string           `json:"lanToken,omitempty"`
 	LanURLs        []string         `json:"lanURLs,omitempty"`
+	RequireKey     bool             `json:"requireKeyLoopback"`
+	Version        string           `json:"version,omitempty"`
+	UpdateLatest   string           `json:"updateLatest,omitempty"`
+	UpdateURL      string           `json:"updateURL,omitempty"`
 	Upstream       string           `json:"upstream"`
 	SecretsPath    string           `json:"secretsPath"`
 	AccountsPath   string           `json:"accountsPath"`
@@ -505,6 +509,7 @@ func (b *Bridge) handleChat(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-cache")
 			w.Header().Set("X-Accel-Buffering", "no")
+			w.Header().Set("X-WorkBuddy-Account", a.ID)
 			w.WriteHeader(200)
 			streamThrough(r.Context(), w, resp.Body)
 			resp.Body.Close()
@@ -518,6 +523,7 @@ func (b *Bridge) handleChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		agg.Model = modelID
+		w.Header().Set("X-WorkBuddy-Account", a.ID)
 		writeJSON(w, 200, agg)
 		return
 	}

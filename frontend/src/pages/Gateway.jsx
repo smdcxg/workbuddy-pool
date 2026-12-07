@@ -21,6 +21,7 @@ export default function Gateway({ st, refresh, notify }) {
 
   const base = st.baseURL || "http://127.0.0.1:8800/v1";
   const lanOn = !!st.lanAccess;
+  const requireKey = !!st.requireKeyLoopback;
   const lanToken = st.lanToken || "";
   const lanURLs = Array.isArray(st.lanURLs) ? st.lanURLs : [];
   const lanBase = lanURLs[0] || "http://192.168.x.x:8800/v1";
@@ -50,6 +51,14 @@ export default function Gateway({ st, refresh, notify }) {
     await act(
       () => Api.WorkBuddySetLanAccess(!lanOn),
       lanOn ? "已关闭局域网访问，仅监听 127.0.0.1" : "已开启局域网访问，访问 Key 见下方"
+    );
+  };
+
+  const toggleRequireKey = async () => {
+    if (!requireKey && !window.confirm("开启后本机客户端也必须带访问 Key，未配置 Key 的客户端会返回 401。确定开启？")) return;
+    await act(
+      () => Api.WorkBuddySetRequireKeyLoopback(!requireKey),
+      requireKey ? "已关闭本机 Key 校验，127.0.0.1 恢复免 Key" : "已开启本机 Key 校验，请在各客户端配置访问 Key"
     );
   };
 
@@ -101,7 +110,7 @@ export default function Gateway({ st, refresh, notify }) {
             <span className="k">监听地址</span><span className="v mono">{st.addr || "127.0.0.1:8800"}{lanOn ? "（所有网卡）" : ""}</span>
             <span className="k">Base URL</span><span className="v mono">{base}</span>
             <span className="k">上游</span><span className="v mono">WorkBuddy / Qoder / Trae 内网网关（按置顶账号平台自动路由）</span>
-            <span className="k">API Key</span><span className="v mono">{lanOn ? "局域网请求填访问 Key；本机任意" : "本机任意（局域网未开启）"}</span>
+            <span className="k">API Key</span><span className="v mono">{requireKey ? "本机与局域网请求都要填访问 Key" : lanOn ? "局域网请求填访问 Key；本机任意" : "本机任意（局域网未开启）"}</span>
           </div>
           <div className="toolbar" style={{ marginTop: 14 }}>
             <button disabled={busy} onClick={() => copy(base, "Base URL")}>复制 Base URL</button>
@@ -114,7 +123,7 @@ export default function Gateway({ st, refresh, notify }) {
           <h3>接入配置</h3>
           <div className="field-note" style={{ marginBottom: 10 }}>
             · 供应商：自定义 → <span className="mono">OpenAI Compatible</span>，协议 Chat Completions<br />
-            · Base URL：<span className="mono">{base}</span>，API Key 任意<br />
+            · Base URL：<span className="mono">{base}</span>，API Key {requireKey ? "填访问 Key（本机也需要）" : "任意"}<br />
             · Model ID：从统一列表选；置顶 WorkBuddy / Qoder / Trae 账号分别走对应平台原生模型<br />
             · 需要统一命名时到「设置 → 模型映射」建别名（同一个 ID 分别映射各平台模型）
           </div>
@@ -166,7 +175,7 @@ export default function Gateway({ st, refresh, notify }) {
               </span>
             </div>
             <div className="field-note" style={{ marginBottom: 6 }}>
-              客户端 Base URL 用上面的地址（已含 /v1）；API Key 填访问 Key。本机 127.0.0.1 仍免 Key。
+              客户端 Base URL 用上面的地址（已含 /v1）；API Key 填访问 Key。{requireKey ? "已开启本机 Key 校验，127.0.0.1 也要带 Key。" : "本机 127.0.0.1 仍免 Key。"}
             </div>
             <pre className="mono" style={{ whiteSpace: "pre-wrap", fontSize: 12, background: "rgba(0,0,0,.25)", border: "1px solid var(--border)", borderRadius: 10, padding: 10, margin: 0 }}>
 {lanCurl}
@@ -180,6 +189,34 @@ export default function Gateway({ st, refresh, notify }) {
             </div>
           </>
         )}
+      </div>
+
+      <div className="card">
+        <div className="toolbar" style={{ marginBottom: 10 }}>
+          <h3 style={{ margin: 0 }}>本机请求 Key 校验</h3>
+          <span className={"tag " + (requireKey ? "green" : "")}>{requireKey ? "已开启" : "未开启"}</span>
+          <span className="spacer" />
+          <button className={requireKey ? "danger" : ""} disabled={busy} onClick={toggleRequireKey}>
+            {requireKey ? "关闭本机 Key 校验" : "开启本机 Key 校验"}
+          </button>
+        </div>
+        <div className="field-note" style={{ lineHeight: 1.9 }}>
+          默认 127.0.0.1 回环请求免 Key，本机任何程序都能调用号池。开启后，本机请求也必须带访问 Key
+          （与局域网共用同一个 Key，`/healthz` 除外），可防止本机脚本误用或盗用额度。
+        </div>
+        {requireKey ? (
+          <div className="kv" style={{ marginTop: 10 }}>
+            <span className="k">访问 Key</span>
+            <span className="v" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span className="mono">{keyText}</span>
+              <button style={{ padding: "2px 8px" }} disabled={busy} onClick={() => setShowKey((v) => !v)}>{showKey ? "隐藏" : "显示"}</button>
+              <button style={{ padding: "2px 8px" }} disabled={busy || !lanToken} onClick={() => copy(lanToken, "访问 Key")}>复制 Key</button>
+              <button style={{ padding: "2px 8px" }} disabled={busy} onClick={regenLan}>重新生成</button>
+            </span>
+            <span className="k">示例</span>
+            <span className="v mono" style={{ fontSize: 12 }}>curl {base}/chat/completions -H "Authorization: Bearer &lt;访问 Key&gt;" ...</span>
+          </div>
+        ) : null}
       </div>
 
       <div className="card">

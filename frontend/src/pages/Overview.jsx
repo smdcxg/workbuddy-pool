@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Api } from "../lib/wails.js";
 import { fmtCredit } from "../lib/format.js";
 
@@ -6,6 +6,20 @@ export default function Overview({ st, logs, refresh, notify, go }) {
   const [creditsBusy, setCreditsBusy] = useState(false);
   const [claimBusy, setClaimBusy] = useState(false);
   const [pickBusy, setPickBusy] = useState("");
+  const [recent, setRecent] = useState([]);
+  const [usage, setUsage] = useState([]);
+  const reqCount = (st.requests || 0) + (st.requestErrors || 0);
+
+  useEffect(() => {
+    let alive = true;
+    Api.WorkBuddyRecentRequests()
+      .then((r) => { if (alive && Array.isArray(r)) setRecent(r.slice(0, 20)); })
+      .catch(() => {});
+    Api.WorkBuddyUsage(7)
+      .then((u) => { if (alive && Array.isArray(u)) setUsage(u); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [reqCount]);
 
   const accounts = Array.isArray(st.accounts) ? st.accounts : [];
   const invalidCount = accounts.filter((a) => a.invalid).length;
@@ -201,6 +215,98 @@ export default function Overview({ st, logs, refresh, notify, go }) {
         ) : null}
       </div>
 
+      <div className="card" style={{ marginTop: 16 }}>
+        <div className="toolbar" style={{ marginBottom: 10 }}>
+          <h3 style={{ margin: 0 }}>最近请求</h3>
+          <span className="muted" style={{ fontSize: 12 }}>本次运行 · 最近 {recent.length} 条 · 含实际路由平台与 token 用量</span>
+        </div>
+        {recent.length === 0 ? (
+          <div className="field-note">还没有请求记录。把客户端指向网关并发送一次对话后，这里会显示模型、平台、耗时与 tokens。</div>
+        ) : (
+          <div className="table-wrap" style={{ maxHeight: 280 }}>
+            <table className="grid">
+              <thead>
+                <tr><th>时间</th><th>模型</th><th>平台</th><th>账号</th><th>状态</th><th>耗时</th><th>Tokens（输入/输出）</th></tr>
+              </thead>
+              <tbody>
+                {recent.map((r, i) => (
+                  <tr key={i}>
+                    <td className="mono" style={{ fontSize: 11 }}>{r.at}</td>
+                    <td>
+                      <span title={r.native || r.model}>{r.model}</span>
+                      {r.stream ? <span className="tag" style={{ marginLeft: 6 }}>流式</span> : null}
+                    </td>
+                    <td>{r.platform ? <span className={"tag " + (r.platform === "qoder" ? "green" : r.platform === "trae" ? "yellow" : "")}>{platformLabel(r.platform)}</span> : "-"}</td>
+                    <td className="mono" style={{ fontSize: 11 }}>{r.account || "-"}</td>
+                    <td>
+                      {r.status === 200
+                        ? <span className="tag green">200</span>
+                        : <span className="tag yellow" title={r.error || ""}>{r.status || "失败"}</span>}
+                    </td>
+                    <td>{r.durationMs}ms</td>
+                    <td>{r.totalTokens ? `${r.totalTokens}（${r.promptTokens || 0}/${r.completionTokens || 0}）` : "-"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <div className="toolbar" style={{ marginBottom: 10 }}>
+          <h3 style={{ margin: 0 }}>用量与费用</h3>
+          <span className="muted" style={{ fontSize: 12 }}>近 7 天 · 单价在「设置 → 用量单价」配置，仅本地估算</span>
+        </div>
+        {usage.length === 0 ? (
+          <div className="field-note">还没有 token 用量记录。成功请求后按天累计到这里（保存在数据目录 usage.json）。</div>
+        ) : (
+          <>
+            <div className="stat-line" style={{ marginBottom: 12 }}>
+              <div>
+                <div className="stat-num" style={{ fontSize: 18 }}>{usage[0].requests}</div>
+                <span className="muted">今日请求</span>
+              </div>
+              <div>
+                <div className="stat-num" style={{ fontSize: 18 }}>{fmtTokens(usage[0].totalTokens)}</div>
+                <span className="muted">今日 tokens</span>
+              </div>
+              <div>
+                <div className="stat-num" style={{ fontSize: 18 }}>{fmtCost(usage[0].cost)}</div>
+                <span className="muted">今日估算费用</span>
+              </div>
+              <div>
+                <div className="stat-num" style={{ fontSize: 18 }}>{fmtCost(usage.reduce((s, d) => s + (d.cost || 0), 0))}</div>
+                <span className="muted">近 7 天费用</span>
+              </div>
+            </div>
+            <div className="table-wrap" style={{ maxHeight: 240 }}>
+              <table className="grid">
+                <thead>
+                  <tr><th>平台</th><th>模型</th><th>请求</th><th>输入</th><th>输出</th><th>合计 tokens</th><th>估算费用</th></tr>
+                </thead>
+                <tbody>
+                  {usage[0].rows.map((r, i) => (
+                    <tr key={i}>
+                      <td>{platformLabel(r.platform)}</td>
+                      <td>{r.model}</td>
+                      <td>{r.requests}</td>
+                      <td>{r.promptTokens}</td>
+                      <td>{r.completionTokens}</td>
+                      <td>{r.totalTokens}</td>
+                      <td>{fmtCost(r.cost)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="field-note" style={{ marginTop: 8 }}>
+              近 7 天：{usage.reduce((s, d) => s + (d.requests || 0), 0)} 次请求 · {fmtTokens(usage.reduce((s, d) => s + (d.totalTokens || 0), 0))} tokens
+            </div>
+          </>
+        )}
+      </div>
+
       <div className="card">
         <div className="toolbar" style={{ marginBottom: 12 }}>
           <h3 style={{ margin: 0 }}>账号概览</h3>
@@ -257,6 +363,26 @@ export default function Overview({ st, logs, refresh, notify, go }) {
 function shortUid(u) {
   if (!u) return "-";
   return u.length > 12 ? `${u.slice(0, 6)}…${u.slice(-4)}` : u;
+}
+
+function platformLabel(p) {
+  if (p === "qoder") return "Qoder";
+  if (p === "trae") return "Trae";
+  if (p === "workbuddy") return "WorkBuddy";
+  return p || "-";
+}
+
+function fmtTokens(n) {
+  const v = Number(n) || 0;
+  if (v >= 1e6) return (v / 1e6).toFixed(2).replace(/\.?0+$/, "") + "M";
+  if (v >= 1e3) return (v / 1e3).toFixed(1).replace(/\.?0+$/, "") + "K";
+  return String(v);
+}
+
+function fmtCost(v) {
+  const n = Number(v) || 0;
+  if (n <= 0) return "-";
+  return (n >= 1 ? n.toFixed(2) : n.toFixed(4)).replace(/\.?0+$/, "");
 }
 
 // AccountPanel 用进度条展示单个账号的额度占用：剩余/总量/已用 + 积分构成。
