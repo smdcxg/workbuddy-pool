@@ -290,7 +290,7 @@ export default function Settings({ st, refresh, notify }) {
             <AnimatePresence initial={false}>
             {aliases.map((a, i) => (
               <motion.div
-                key={`${a.id || "new"}-${i}`}
+                key={i}
                 layout
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -343,7 +343,7 @@ export default function Settings({ st, refresh, notify }) {
             <AnimatePresence initial={false}>
             {prices.map((p, i) => (
               <motion.div
-                key={`${p.model || "new"}-${i}`}
+                key={i}
                 layout
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
