@@ -87,9 +87,7 @@ func (a *App) Startup(ctx context.Context) {
 	a.ctx = ctx
 	a.log("info", "多平台号池客户端启动，数据目录："+a.dataDir)
 	go a.checkUpdate()
-	if a.closeToTray {
-		a.startTray()
-	}
+	a.startTray()
 	a.hub.ApplyActive()
 	total := len(a.wb.Accounts())
 	if a.qd != nil {
@@ -252,6 +250,7 @@ func (a *App) emitWB() {
 	if a.ctx != nil && a.wb != nil {
 		runtime.EventsEmit(a.ctx, "workbuddy", a.wb.Status())
 	}
+	a.updateTrayState()
 }
 
 // unifiedStatus 把 WorkBuddy / Qoder / Trae 号池合并成一份界面状态。
