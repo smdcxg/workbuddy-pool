@@ -209,10 +209,17 @@ export default function Overview({ st, logs, refresh, notify, go }) {
               >
                 <div className="ov-mini-stats">
                   <div><div className="n"><AnimatedNumber value={usage[0].requests} /></div><div className="l">今日请求</div></div>
-                  <div><div className="n">{usage[0].estimated ? "≈" : ""}<AnimatedNumber value={usage[0].totalTokens} format={fmtTokens} /></div><div className="l">今日 tokens</div></div>
-                  <div><div className="n"><AnimatedNumber value={usage[0].cost > 0 ? usage[0].cost : null} format={fmtCost} /></div><div className="l">今日费用</div></div>
+                  <div><div className="n">{usage[0].estimated ? "≈" : ""}<AnimatedNumber value={usage[0].promptTokens} format={fmtTokens} /></div><div className="l">输入 tokens</div></div>
+                  <div><div className="n">{usage[0].estimated ? "≈" : ""}<AnimatedNumber value={usage[0].completionTokens} format={fmtTokens} /></div><div className="l">输出 tokens</div></div>
+                  <div><div className="n"><AnimatedNumber value={usage[0].cost > 0 ? usage[0].cost : null} format={fmtCost} /></div><div className="l">费用</div></div>
                 </div>
                 <Bars data={[...usage].reverse()} reduce={reduceMotion} />
+                <div className="ov-legend-inline">
+                  <span><span className="dot-square" style={{ background: "#4f8cff", marginRight: 4 }} />输入</span>
+                  <span><span className="dot-square" style={{ background: "#34d399", marginRight: 4 }} />输出</span>
+                  <span style={{ flex: 1 }} />
+                  <span>柱高=当日 tokens</span>
+                </div>
                 <div className="ov-foot-note">
                   近 7 天 {usage.reduce((s, d) => s + d.requests, 0)} 次 · {usage.some((d) => d.estimated) ? "≈" : ""}{fmtTokens(usage.reduce((s, d) => s + d.totalTokens, 0))} tokens · 费用 {usage.some((d) => d.estimated) ? "≈" : ""}{fmtCost(usage.reduce((s, d) => s + d.cost, 0))}
                   {usage.some((d) => d.estimated) ? "（≈ 为上游未返回 usage 时按模型分词器比例估算，不含平台模板开销）" : ""}

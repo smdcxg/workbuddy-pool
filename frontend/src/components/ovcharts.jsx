@@ -62,16 +62,26 @@ export function Bars({ data, reduce }) {
     <div className="bars">
       {data.map((d, i) => {
         const pct = Math.max(3, Math.round(((d.totalTokens || 0) / max) * 100));
+        const total = d.totalTokens || 0;
+        const outPct = total > 0 ? Math.min(100, (d.completionTokens || 0) / total * 100) : 0;
         const today = i === data.length - 1;
+        const approx = d.estimated ? "≈" : "";
         return (
-          <div className="bar-col" key={d.date} title={`${d.date} · ${d.requests} 次 · ${d.estimated ? "≈" : ""}${d.totalTokens} tokens`}>
+          <div
+            className="bar-col"
+            key={d.date}
+            title={`${d.date} · ${d.requests} 次 · 输入 ${approx}${d.promptTokens || 0} · 输出 ${approx}${d.completionTokens || 0}`}
+          >
             <div className="bar-track">
               <motion.div
-                className={"bar-fill" + (today ? " today" : "")}
+                className="bar-stack"
                 initial={reduce ? false : { height: 0 }}
                 animate={{ height: pct + "%" }}
                 transition={{ duration: 0.5, delay: i * 0.03, ease: EASE }}
-              />
+              >
+                <div className="bar-out" style={{ height: outPct + "%" }} />
+                <div className="bar-in" style={{ height: 100 - outPct + "%" }} />
+              </motion.div>
             </div>
             <div className={"bar-label" + (today ? " today" : "")}>{d.date.slice(5)}</div>
           </div>
