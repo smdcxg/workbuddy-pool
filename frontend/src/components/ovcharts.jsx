@@ -77,7 +77,7 @@ export function Bars({ data, reduce }) {
                 className="bar-stack"
                 initial={reduce ? false : { height: 0 }}
                 animate={{ height: pct + "%" }}
-                transition={{ duration: 0.5, delay: i * 0.03, ease: EASE }}
+                transition={{ duration: 0.75, delay: i * 0.03, ease: EASE }}
               >
                 <div className="bar-out" style={{ height: outPct + "%" }} />
                 <div className="bar-in" style={{ height: 100 - outPct + "%" }} />

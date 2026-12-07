@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { animate, useMotionValue, useReducedMotion } from "framer-motion";
 import { EASE } from "../lib/motion.jsx";
 
-export default function AnimatedNumber({ value, format = (v) => String(Math.round(v)), placeholder = "-", duration = 0.6 }) {
+export default function AnimatedNumber({ value, format = (v) => String(Math.round(v)), placeholder = "-", duration = 0.9 }) {
   const reduce = useReducedMotion();
   const numeric = typeof value === "number" && Number.isFinite(value);
   const mv = useMotionValue(0);

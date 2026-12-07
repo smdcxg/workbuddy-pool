@@ -877,7 +877,7 @@ table.grid tbody tr:hover { background: rgba(255,255,255,.03); }
   height: 100%; border-radius: 99px;
   background: linear-gradient(90deg, var(--accent), var(--green));
   box-shadow: 0 0 10px rgba(52,211,153,.25);
-  transition: width .45s var(--ease);
+  transition: width .9s var(--ease);
 }
 .quota-legend { display: flex; justify-content: space-between; color: var(--text-dim); font-size: 10px; margin-top: 4px; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; min-height: 16px; }
@@ -904,7 +904,7 @@ table.grid tbody tr:hover { background: rgba(255,255,255,.03); }
 .ov-card-head h3 { margin: 0; font-size: 14px; }
 .ov-split { display: flex; gap: 14px; align-items: center; }
 .donut { position: relative; flex: none; }
-.donut svg circle { transition: stroke-dasharray .6s var(--ease), stroke-dashoffset .6s var(--ease); }
+.donut svg circle { transition: stroke-dasharray .9s var(--ease), stroke-dashoffset .9s var(--ease); }
 .donut-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .donut-top { font-size: 16px; font-weight: 800; letter-spacing: -.3px; }
 .donut-sub { font-size: 10px; color: var(--text-dim); }
@@ -929,7 +929,7 @@ table.grid tbody tr:hover { background: rgba(255,255,255,.03); }
 .ov-legend-inline { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 10px; color: var(--text-dim); }
 .ov-req { display: flex; align-items: center; gap: 14px; }
 .ring { position: relative; flex: none; }
-.ring svg circle { transition: stroke-dasharray .6s var(--ease); }
+.ring svg circle { transition: stroke-dasharray .9s var(--ease); }
 .ring span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
 .ov-req-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; font-size: 10px; color: var(--text-dim); }
 .ov-req-nums b { display: block; font-size: 16px; color: var(--text); font-weight: 800; }
