@@ -979,8 +979,8 @@ func (h *Hub) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	usage := tap.Usage()
 	if usage.Total == 0 {
-		prompt := estimatePromptTokens(payload["messages"])
-		completion := estimateTokens(extractCompletionText(stream, tap.Bytes()))
+		prompt := estimatePromptTokens(payload["messages"], native)
+		completion := estimateTokensFor(native, extractCompletionText(stream, tap.Bytes()))
 		if prompt+completion > 0 {
 			usage = tokenUsage{Prompt: prompt, Completion: completion, Total: prompt + completion, Est: true}
 		}

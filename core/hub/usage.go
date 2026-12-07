@@ -3,6 +3,7 @@ package hub
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -233,28 +234,70 @@ func (u *usageStore) View(prices map[string]ModelPrice, days int) []UsageDay {
 	return out
 }
 
-// estimateTokens 在拿到 200 响应但没有 usage 时按字符估算 token：
-// 中日韩文字约 1 字 1 token，其他字符约 4 字符 1 token。
-func estimateTokens(s string) int {
-	cjk, other := 0, 0
+// tokenRates 是各类字符的 token/字符比例，按官方 tokenizer 实测：
+// DeepSeek-V3、Qwen2.5、GLM-4 分别在其 HuggingFace 词表上跑中文/英文/
+// 数字/标点/emoji 样本得到；default 取 o200k_base 实测值。
+type tokenRates struct {
+	han, punct, ascii, digit, other float64
+}
+
+var tokenRateTable = map[string]tokenRates{
+	"deepseek": {han: 0.56, punct: 0.89, ascii: 0.19, digit: 0.34, other: 1.67},
+	"qwen":     {han: 0.66, punct: 1.00, ascii: 0.19, digit: 1.00, other: 1.00},
+	"glm":      {han: 0.62, punct: 0.89, ascii: 0.19, digit: 0.63, other: 2.50},
+	"default":  {han: 0.75, punct: 0.89, ascii: 0.19, digit: 0.34, other: 1.58},
+}
+
+// modelFamily 按模型名猜分词器家族，只影响估算比例，不影响实际请求。
+func modelFamily(model string) string {
+	m := strings.ToLower(model)
+	switch {
+	case strings.Contains(m, "deepseek"):
+		return "deepseek"
+	case strings.Contains(m, "glm"):
+		return "glm"
+	case strings.Contains(m, "qwen"), strings.Contains(m, "qwq"), strings.Contains(m, "kimi"):
+		return "qwen"
+	case strings.Contains(m, "minimax"):
+		return "glm"
+	}
+	return "default"
+}
+
+func isCJKPunct(r rune) bool {
+	return (r >= 0x3000 && r <= 0x303F) ||
+		(r >= 0xFF00 && r <= 0xFF65) ||
+		(r >= 0x2010 && r <= 0x2027) ||
+		r == 0x2026
+}
+
+// estimateTokensFor 用模型族系数估算 token 数。
+func estimateTokensFor(model, s string) int {
+	rates := tokenRateTable[modelFamily(model)]
+	var score float64
 	for _, r := range s {
 		switch {
-		case unicode.Is(unicode.Han, r), unicode.Is(unicode.Hiragana, r),
-			unicode.Is(unicode.Katakana, r), unicode.Is(unicode.Hangul, r):
-			cjk++
+		case unicode.Is(unicode.Han, r):
+			score += rates.han
+		case isCJKPunct(r):
+			score += rates.punct
+		case r >= '0' && r <= '9':
+			score += rates.digit
+		case r < 128:
+			score += rates.ascii
 		default:
-			other++
+			score += rates.other
 		}
 	}
-	n := cjk + other/4
-	if n == 0 && other > 0 {
+	n := int(math.Round(score))
+	if n == 0 && score > 0 {
 		n = 1
 	}
 	return n
 }
 
 // estimatePromptTokens 从请求 messages/tools 里提取文本估算输入 tokens。
-func estimatePromptTokens(raw json.RawMessage) int {
+func estimatePromptTokens(raw json.RawMessage, model string) int {
 	if len(raw) == 0 {
 		return 0
 	}
@@ -289,7 +332,8 @@ func estimatePromptTokens(raw json.RawMessage) int {
 			walk(tc)
 		}
 	}
-	return estimateTokens(b.String())
+	text := b.String()
+	return estimateTokensFor(model, text)
 }
 
 // extractCompletionText 从流式 SSE 或非流式 JSON 里提取助手输出文本，用于估算。

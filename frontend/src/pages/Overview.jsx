@@ -215,7 +215,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
                 <Bars data={[...usage].reverse()} reduce={reduceMotion} />
                 <div className="ov-foot-note">
                   近 7 天 {usage.reduce((s, d) => s + d.requests, 0)} 次 · {usage.some((d) => d.estimated) ? "≈" : ""}{fmtTokens(usage.reduce((s, d) => s + d.totalTokens, 0))} tokens · 费用 {usage.some((d) => d.estimated) ? "≈" : ""}{fmtCost(usage.reduce((s, d) => s + d.cost, 0))}
-                  {usage.some((d) => d.estimated) ? "（≈ 为上游未返回 usage 时的字符估算）" : ""}
+                  {usage.some((d) => d.estimated) ? "（≈ 为上游未返回 usage 时按模型分词器比例估算，不含平台模板开销）" : ""}
                 </div>
               </motion.div>
             )}

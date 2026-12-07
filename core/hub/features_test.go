@@ -164,14 +164,27 @@ func TestUsageStoreAggregatesAndPersists(t *testing.T) {
 }
 
 func TestEstimateTokensFallback(t *testing.T) {
-	if n := estimateTokens("你好世界"); n != 4 {
-		t.Fatalf("CJK estimate = %d, want 4", n)
+	if n := estimateTokensFor("deepseek-v4.1-flash", "你好世界"); n != 2 {
+		t.Fatalf("deepseek CJK estimate = %d, want 2", n)
 	}
-	if n := estimateTokens("hello world"); n != 2 {
+	if n := estimateTokensFor("glm-5.4", "你好世界"); n != 2 {
+		t.Fatalf("glm CJK estimate = %d, want 2", n)
+	}
+	if n := estimateTokensFor("qwen3-max", "1234567890"); n != 10 {
+		t.Fatalf("qwen digit estimate = %d, want 10", n)
+	}
+	if n := estimateTokensFor("unknown-model", "hello world"); n != 2 {
 		t.Fatalf("ASCII estimate = %d, want 2", n)
 	}
+	han100 := strings.Repeat("汉", 100)
+	if n := estimateTokensFor("deepseek-chat", han100); n != 56 {
+		t.Fatalf("deepseek 100 Han = %d, want 56", n)
+	}
+	if n := estimateTokensFor("glm-4", han100); n != 62 {
+		t.Fatalf("glm 100 Han = %d, want 62", n)
+	}
 	msgs := json.RawMessage(`[{"role":"user","content":"你好，帮我写个函数"},{"role":"assistant","content":[{"type":"text","text":"好的"}]}]`)
-	if n := estimatePromptTokens(msgs); n <= 0 {
+	if n := estimatePromptTokens(msgs, "glm-5.4"); n <= 0 {
 		t.Fatalf("prompt estimate = %d", n)
 	}
 	stream := []byte("data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"世界\"}}]}\n\ndata: [DONE]\n\n")
