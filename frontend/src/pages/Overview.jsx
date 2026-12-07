@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import { Api } from "../lib/wails.js";
 import { fmtCredit } from "../lib/format.js";
 import { motion, AnimatePresence, useReducedMotion, staggerContainer, fadeUp } from "../lib/motion.jsx";
+import { Donut, Bars, Ring, Modal } from "../components/ovcharts.jsx";
+
+const PLATFORM_COLORS = { workbuddy: "#4f8cff", qoder: "#34d399", trae: "#fbbf24" };
 
 export default function Overview({ st, logs, refresh, notify, go }) {
   const [creditsBusy, setCreditsBusy] = useState(false);
@@ -9,6 +12,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
   const [pickBusy, setPickBusy] = useState("");
   const [recent, setRecent] = useState([]);
   const [usage, setUsage] = useState([]);
+  const [modal, setModal] = useState("");
   const reduceMotion = useReducedMotion();
   const reqCount = (st.requests || 0) + (st.requestErrors || 0);
 
@@ -40,10 +44,6 @@ export default function Overview({ st, logs, refresh, notify, go }) {
     ? lastReqAt.toLocaleTimeString("zh-CN", { hour12: false })
     : "—";
   const reqByAcc = st.requestsByAccount || {};
-  const reqChips = accounts
-    .map((a) => ({ a, n: reqByAcc[a.id] || 0 }))
-    .filter((x) => x.n > 0)
-    .sort((x, y) => y.n - x.n);
 
   const platformStats = ["workbuddy", "qoder", "trae"].map((p) => {
     const list = accounts.filter((a) => (a.platform || "workbuddy") === p);
@@ -93,8 +93,6 @@ export default function Overview({ st, logs, refresh, notify, go }) {
     }
   };
 
-  const recentLogs = (logs || []).slice(-6).reverse();
-
   const setCurrent = async (a) => {
     if (pickBusy) return;
     setPickBusy(a.id);
@@ -110,7 +108,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
   };
 
   return (
-    <div className="dash">
+    <div className="dash dash-tight">
       <div className="page-head">
         <h2>总览</h2>
         <span className="page-sub">网关状态、号池积分与今日签到一览</span>
@@ -154,171 +152,77 @@ export default function Overview({ st, logs, refresh, notify, go }) {
         </motion.div>
       </motion.div>
 
-      <div className="card">
-        <div className="toolbar" style={{ marginBottom: 10 }}>
-          <h3 style={{ margin: 0 }}>平台分布</h3>
-          <span className="spacer" />
-          <span className="muted" style={{ fontSize: 11 }}>模型按同名合并，置顶账号决定实际调用平台</span>
-        </div>
-        <motion.div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }} variants={staggerContainer} initial="initial" animate="animate">
-          {platformStats.map((p) => (
-            <motion.div key={p.platform} className="acct-card" style={{ padding: 12 }} variants={fadeUp}>
-              <div className="acct-head">
-                <span className="acct-name">{p.label}</span>
-                <span className={"tag " + (p.enabled > 0 ? "blue" : "")}>{p.enabled} 启用</span>
-                {p.invalid > 0 ? <span className="tag yellow">{p.invalid} 失效</span> : null}
-              </div>
-              <div className="acct-nums">
-                <div>
-                  <div className="acct-remain">{p.known ? fmtCredit(p.credits) : "—"}</div>
-                  <div className="acct-total">剩余积分{p.known ? ` · ${p.known} 个已查询` : ""}</div>
+      <div className="ov-row2">
+        <motion.div className="card ov-card" variants={fadeUp}>
+          <div className="ov-card-head">
+            <h3>平台分布</h3>
+            <span className="spacer" />
+            <span className="muted" style={{ fontSize: 10 }}>按剩余积分</span>
+          </div>
+          <div className="ov-split">
+            <Donut
+              items={platformStats.map((p) => ({ value: p.known ? p.credits : 0, color: PLATFORM_COLORS[p.platform] }))}
+              centerTop={st.creditsKnown ? fmtCredit(st.creditsTotal) : "—"}
+              centerSub="剩余积分"
+              size={112}
+            />
+            <div className="ov-legend">
+              {platformStats.map((p) => (
+                <div className="ov-legend-row" key={p.platform}>
+                  <span className="dot-square" style={{ background: PLATFORM_COLORS[p.platform] }} />
+                  <span className="ov-legend-name">{p.label}</span>
+                  <span title={`已启用 ${p.enabled} / 共 ${p.total}`}>{p.enabled}/{p.total}</span>
+                  <span className="spacer" />
+                  <span className="mono">{p.known ? fmtCredit(p.credits) : "—"}</span>
                 </div>
-                <div className="acct-used">账号 {p.total} 个</div>
+              ))}
+            </div>
+          </div>
+        </motion.div>
+
+        <motion.div className="card ov-card" variants={fadeUp}>
+          <div className="ov-card-head">
+            <h3>用量与费用</h3>
+            <span className="spacer" />
+            <button style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setModal("usage")}>用量明细</button>
+          </div>
+          {usage.length === 0 ? (
+            <div className="field-note" style={{ margin: "auto 0" }}>还没有 token 用量记录，成功请求后按天累计。</div>
+          ) : (
+            <>
+              <div className="ov-mini-stats">
+                <div><div className="n">{usage[0].requests}</div><div className="l">今日请求</div></div>
+                <div><div className="n">{fmtTokens(usage[0].totalTokens)}</div><div className="l">今日 tokens</div></div>
+                <div><div className="n">{fmtCost(usage[0].cost)}</div><div className="l">今日费用</div></div>
               </div>
-            </motion.div>
-          ))}
+              <Bars data={[...usage].reverse()} reduce={reduceMotion} />
+              <div className="ov-foot-note">
+                近 7 天 {usage.reduce((s, d) => s + d.requests, 0)} 次 · {fmtTokens(usage.reduce((s, d) => s + d.totalTokens, 0))} tokens · 费用 {fmtCost(usage.reduce((s, d) => s + d.cost, 0))}
+              </div>
+            </>
+          )}
+        </motion.div>
+
+        <motion.div className="card ov-card" variants={fadeUp}>
+          <div className="ov-card-head">
+            <h3>请求统计</h3>
+            <span className="spacer" />
+            <button style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setModal("recent")}>最近请求</button>
+          </div>
+          <div className="ov-req">
+            <Ring pct={successRate || 0} label={successRate === null ? "—" : successRate + "%"} />
+            <div className="ov-req-nums">
+              <div><b>{st.requests || 0}</b>成功</div>
+              <div><b>{st.requestErrors || 0}</b>失败</div>
+              <div><b className="mono" style={{ fontSize: 13 }}>{lastReqText}</b>最近请求</div>
+              <div><b>{st.coolingCount || 0}</b>冷却账号</div>
+            </div>
+          </div>
+          {st.lastChatError ? <div className="acct-err" style={{ marginTop: 8 }} title={st.lastChatError}>最近失败：{st.lastChatError}</div> : null}
         </motion.div>
       </div>
 
-      <div className="card">
-        <div className="req-stats">
-          <div className="req-stat">
-            <span className="req-label">成功请求</span>
-            <span className="req-value">{st.requests || 0}</span>
-          </div>
-          <div className="req-stat">
-            <span className="req-label">失败请求</span>
-            <span className="req-value warn">{st.requestErrors || 0}</span>
-          </div>
-          <div className="req-stat">
-            <span className="req-label">成功率</span>
-            <span className="req-value">{successRate === null ? "—" : successRate + "%"}</span>
-          </div>
-          <div className="req-stat">
-            <span className="req-label">最近请求</span>
-            <span className="req-value small">{lastReqText}</span>
-          </div>
-          <span className="spacer" />
-          <span className="muted" style={{ fontSize: 11 }}>本次运行 · 网关重启后重新计数</span>
-        </div>
-        {reqChips.length > 0 ? (
-          <div className="req-account-chips">
-            {reqChips.map(({ a, n }) => (
-              <span className="chip blue" key={a.id}>{a.nickname || shortUid(a.userId)} · {n} 次</span>
-            ))}
-          </div>
-        ) : (
-          <div className="field-note" style={{ marginTop: 8 }}>
-            还没有代理请求。把 IDE / 客户端指向 <span className="mono">{st.baseURL}</span> 后，这里会实时累计。
-          </div>
-        )}
-        {st.lastChatError ? (
-          <div className="acct-err" style={{ marginTop: 8 }} title={st.lastChatError}>最近失败原因：{st.lastChatError}</div>
-        ) : null}
-      </div>
-
       <div className="card" style={{ marginTop: 16 }}>
-        <div className="toolbar" style={{ marginBottom: 10 }}>
-          <h3 style={{ margin: 0 }}>最近请求</h3>
-          <span className="muted" style={{ fontSize: 12 }}>本次运行 · 最近 {recent.length} 条 · 含实际路由平台与 token 用量</span>
-        </div>
-        {recent.length === 0 ? (
-          <div className="field-note">还没有请求记录。把客户端指向网关并发送一次对话后，这里会显示模型、平台、耗时与 tokens。</div>
-        ) : (
-          <div className="table-wrap" style={{ maxHeight: 280 }}>
-            <table className="grid">
-              <thead>
-                <tr><th>时间</th><th>模型</th><th>平台</th><th>账号</th><th>状态</th><th>耗时</th><th>Tokens（输入/输出）</th></tr>
-              </thead>
-              <tbody>
-                <AnimatePresence initial={false}>
-                  {recent.map((r, i) => (
-                    <motion.tr
-                      key={`${r.at}-${r.model}-${i}`}
-                      layout
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: 0.22 }}
-                    >
-                      <td className="mono" style={{ fontSize: 11 }}>{r.at}</td>
-                      <td>
-                        <span title={r.native || r.model}>{r.model}</span>
-                        {r.stream ? <span className="tag" style={{ marginLeft: 6 }}>流式</span> : null}
-                      </td>
-                      <td>{r.platform ? <span className={"tag " + (r.platform === "qoder" ? "green" : r.platform === "trae" ? "yellow" : "")}>{platformLabel(r.platform)}</span> : "-"}</td>
-                      <td className="mono" style={{ fontSize: 11 }}>{r.account || "-"}</td>
-                      <td>
-                        {r.status === 200
-                          ? <span className="tag green">200</span>
-                          : <span className="tag yellow" title={r.error || ""}>{r.status || "失败"}</span>}
-                      </td>
-                      <td>{r.durationMs}ms</td>
-                      <td>{r.totalTokens ? `${r.totalTokens}（${r.promptTokens || 0}/${r.completionTokens || 0}）` : "-"}</td>
-                    </motion.tr>
-                  ))}
-                </AnimatePresence>
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      <div className="card" style={{ marginTop: 16 }}>
-        <div className="toolbar" style={{ marginBottom: 10 }}>
-          <h3 style={{ margin: 0 }}>用量与费用</h3>
-          <span className="muted" style={{ fontSize: 12 }}>近 7 天 · 单价在「设置 → 用量单价」配置，仅本地估算</span>
-        </div>
-        {usage.length === 0 ? (
-          <div className="field-note">还没有 token 用量记录。成功请求后按天累计到这里（保存在数据目录 usage.json）。</div>
-        ) : (
-          <>
-            <div className="stat-line" style={{ marginBottom: 12 }}>
-              <div>
-                <div className="stat-num" style={{ fontSize: 18 }}>{usage[0].requests}</div>
-                <span className="muted">今日请求</span>
-              </div>
-              <div>
-                <div className="stat-num" style={{ fontSize: 18 }}>{fmtTokens(usage[0].totalTokens)}</div>
-                <span className="muted">今日 tokens</span>
-              </div>
-              <div>
-                <div className="stat-num" style={{ fontSize: 18 }}>{fmtCost(usage[0].cost)}</div>
-                <span className="muted">今日估算费用</span>
-              </div>
-              <div>
-                <div className="stat-num" style={{ fontSize: 18 }}>{fmtCost(usage.reduce((s, d) => s + (d.cost || 0), 0))}</div>
-                <span className="muted">近 7 天费用</span>
-              </div>
-            </div>
-            <div className="table-wrap" style={{ maxHeight: 240 }}>
-              <table className="grid">
-                <thead>
-                  <tr><th>平台</th><th>模型</th><th>请求</th><th>输入</th><th>输出</th><th>合计 tokens</th><th>估算费用</th></tr>
-                </thead>
-                <tbody>
-                  {usage[0].rows.map((r, i) => (
-                    <tr key={i}>
-                      <td>{platformLabel(r.platform)}</td>
-                      <td>{r.model}</td>
-                      <td>{r.requests}</td>
-                      <td>{r.promptTokens}</td>
-                      <td>{r.completionTokens}</td>
-                      <td>{r.totalTokens}</td>
-                      <td>{fmtCost(r.cost)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="field-note" style={{ marginTop: 8 }}>
-              近 7 天：{usage.reduce((s, d) => s + (d.requests || 0), 0)} 次请求 · {fmtTokens(usage.reduce((s, d) => s + (d.totalTokens || 0), 0))} tokens
-            </div>
-          </>
-        )}
-      </div>
-
-      <div className="card">
         <div className="toolbar" style={{ marginBottom: 12 }}>
           <h3 style={{ margin: 0 }}>账号概览</h3>
           <span className={"tag " + (activeAcc ? "blue" : "")}>
@@ -348,25 +252,83 @@ export default function Overview({ st, logs, refresh, notify, go }) {
         )}
       </div>
 
-      <div className="card" style={{ marginTop: 16 }}>
-        <div className="toolbar" style={{ marginBottom: 10 }}>
-          <h3 style={{ margin: 0 }}>最近日志</h3>
-          <span className="spacer" />
-          <button onClick={() => go("logs")}>全部日志</button>
-        </div>
-        {recentLogs.length === 0 ? (
-          <div className="empty" style={{ padding: 18 }}>暂无日志。</div>
-        ) : (
-          <div className="mono" style={{ fontSize: 12 }}>
-            {recentLogs.map((l, i) => (
-              <div className="log-line" key={i}>
-                <span className="muted">{l.at}</span>{" "}
-                <span className={"lv-" + l.level}>[{l.level}]</span> {l.msg}
+      <AnimatePresence>
+        {modal === "recent" ? (
+          <Modal title="最近请求" wide onClose={() => setModal("")}>
+            {recent.length === 0 ? (
+              <div className="field-note">还没有请求记录。把客户端指向网关并发送一次对话后，这里会显示模型、平台、耗时与 tokens。</div>
+            ) : (
+              <div className="table-wrap" style={{ maxHeight: "62vh" }}>
+                <table className="grid">
+                  <thead>
+                    <tr><th>时间</th><th>模型</th><th>平台</th><th>账号</th><th>状态</th><th>耗时</th><th>Tokens（输入/输出）</th></tr>
+                  </thead>
+                  <tbody>
+                    {recent.map((r, i) => (
+                      <tr key={`${r.at}-${r.model}-${i}`}>
+                        <td className="mono" style={{ fontSize: 11 }}>{r.at}</td>
+                        <td>
+                          <span title={r.native || r.model}>{r.model}</span>
+                          {r.stream ? <span className="tag" style={{ marginLeft: 6 }}>流式</span> : null}
+                        </td>
+                        <td>{r.platform ? <span className={"tag " + (r.platform === "qoder" ? "green" : r.platform === "trae" ? "yellow" : "")}>{platformLabel(r.platform)}</span> : "-"}</td>
+                        <td className="mono" style={{ fontSize: 11 }}>{r.account || "-"}</td>
+                        <td>
+                          {r.status === 200
+                            ? <span className="tag green">200</span>
+                            : <span className="tag yellow" title={r.error || ""}>{r.status || "失败"}</span>}
+                        </td>
+                        <td>{r.durationMs}ms</td>
+                        <td>{r.totalTokens ? `${r.totalTokens}（${r.promptTokens || 0}/${r.completionTokens || 0}）` : "-"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            ))}
-          </div>
-        )}
-      </div>
+            )}
+          </Modal>
+        ) : null}
+        {modal === "usage" ? (
+          <Modal title="用量与费用明细" wide onClose={() => setModal("")}>
+            {usage.length === 0 ? (
+              <div className="field-note">还没有 token 用量记录。成功请求后按天累计到 usage.json。</div>
+            ) : (
+              <div style={{ maxHeight: "62vh", overflow: "auto" }}>
+                {usage.map((d) => (
+                  <div className="usage-day" key={d.date}>
+                    <div className="usage-day-head">
+                      <span className="d mono">{d.date}</span>
+                      <span>{d.requests} 次</span>
+                      <span>{fmtTokens(d.totalTokens)} tokens</span>
+                      <span>费用 {fmtCost(d.cost)}</span>
+                      <span className="spacer" />
+                      <span className="muted">输入 {d.promptTokens} / 输出 {d.completionTokens}</span>
+                    </div>
+                    <table className="grid">
+                      <thead>
+                        <tr><th>平台</th><th>模型</th><th>请求</th><th>输入</th><th>输出</th><th>合计 tokens</th><th>估算费用</th></tr>
+                      </thead>
+                      <tbody>
+                        {d.rows.map((r, i) => (
+                          <tr key={i}>
+                            <td>{platformLabel(r.platform)}</td>
+                            <td>{r.model}</td>
+                            <td>{r.requests}</td>
+                            <td>{r.promptTokens}</td>
+                            <td>{r.completionTokens}</td>
+                            <td>{r.totalTokens}</td>
+                            <td>{fmtCost(r.cost)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Modal>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }
@@ -428,7 +390,7 @@ function AccountPanel({ a, current, reqs, onPick, pickBusy }) {
             disabled={pickBusy}
             onClick={onPick}
           >
-            <span className="acct-pick-icon">⚑</span>{pickBusy ? "设置中…" : "设为当前"}
+            <span className="acct-pick-icon">{pickBusy ? "…" : "⚑"}</span>
           </button>
         ) : null}
       </div>
@@ -439,7 +401,7 @@ function AccountPanel({ a, current, reqs, onPick, pickBusy }) {
 
       <div className="acct-nums">
         <div>
-          <div className="acct-remain">{known ? fmtCredit(a.credits) : "—"}</div>
+          <div className="acct-remain" title={[a.baseCredits>0?`基础 ${fmtCredit(a.baseCredits)}`:"", a.benefitCredit>0?`平台奖励 ${fmtCredit(a.benefitCredit)}`:"", a.bonusCredits>0?`赠送 ${fmtCredit(a.bonusCredits)}`:"", a.addonCredits>0?`加购 ${fmtCredit(a.addonCredits)}`:""].filter(Boolean).join(" · ")}>{known ? fmtCredit(a.credits) : "—"}</div>
           <div className="acct-total">剩余{hasTotal ? ` / 总量 ${fmtCredit(total)}` : ""}</div>
         </div>
         <div className="acct-used">
@@ -459,14 +421,6 @@ function AccountPanel({ a, current, reqs, onPick, pickBusy }) {
           </div>
         </>
       ) : null}
-
-      <div className="chip-row">
-        {a.baseCredits > 0 ? <span className="chip blue">基础 {fmtCredit(a.baseCredits)}</span> : null}
-        {a.benefitCredit > 0 ? <span className="chip green">平台奖励 {fmtCredit(a.benefitCredit)}</span> : null}
-        {a.bonusCredits > 0 ? <span className="chip">赠送 {fmtCredit(a.bonusCredits)}</span> : null}
-        {a.addonCredits > 0 ? <span className="chip">加购 {fmtCredit(a.addonCredits)}</span> : null}
-        {!known ? <span className="chip">积分未查询</span> : null}
-      </div>
 
       <div className="acct-foot">
         <span className={"tag " + (a.todayCheckedIn ? "blue" : "yellow")}>

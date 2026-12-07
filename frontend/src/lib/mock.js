@@ -106,6 +106,11 @@ const usage = [
       { platform: "qoder", model: "deepseek-v4", requests: 61, promptTokens: 84000, completionTokens: 22000, totalTokens: 106000, cost: 0.53 },
     ],
   },
+  { date: "2026-12-05", requests: 96, promptTokens: 128000, completionTokens: 36000, totalTokens: 164000, cost: 0.98, rows: [{ platform: "workbuddy", model: "glm-5.4", requests: 70, promptTokens: 96000, completionTokens: 27000, totalTokens: 123000, cost: 0.82 }, { platform: "trae", model: "glm-5.4", requests: 26, promptTokens: 32000, completionTokens: 9000, totalTokens: 41000, cost: 0.16 }] },
+  { date: "2026-12-04", requests: 152, promptTokens: 210000, completionTokens: 58000, totalTokens: 268000, cost: 1.65, rows: [{ platform: "workbuddy", model: "glm-5.4", requests: 110, promptTokens: 158000, completionTokens: 44000, totalTokens: 202000, cost: 1.34 }, { platform: "qoder", model: "deepseek-v4", requests: 42, promptTokens: 52000, completionTokens: 14000, totalTokens: 66000, cost: 0.31 }] },
+  { date: "2026-12-03", requests: 61, promptTokens: 82000, completionTokens: 21000, totalTokens: 103000, cost: 0.62, rows: [{ platform: "workbuddy", model: "glm-5.3-flash", requests: 61, promptTokens: 82000, completionTokens: 21000, totalTokens: 103000, cost: 0.62 }] },
+  { date: "2026-12-02", requests: 178, promptTokens: 246000, completionTokens: 69000, totalTokens: 315000, cost: 1.92, rows: [{ platform: "workbuddy", model: "glm-5.4", requests: 130, promptTokens: 184000, completionTokens: 52000, totalTokens: 236000, cost: 1.57 }, { platform: "qoder", model: "deepseek-v4", requests: 48, promptTokens: 62000, completionTokens: 17000, totalTokens: 79000, cost: 0.35 }] },
+  { date: "2026-12-01", requests: 34, promptTokens: 44000, completionTokens: 12000, totalTokens: 56000, cost: 0.33, rows: [{ platform: "workbuddy", model: "glm-5.4", requests: 34, promptTokens: 44000, completionTokens: 12000, totalTokens: 56000, cost: 0.33 }] },
 ];
 
 const logs = [
