@@ -64,7 +64,7 @@ export function Bars({ data, reduce }) {
         const pct = Math.max(3, Math.round(((d.totalTokens || 0) / max) * 100));
         const today = i === data.length - 1;
         return (
-          <div className="bar-col" key={d.date} title={`${d.date} · ${d.requests} 次 · ${d.totalTokens} tokens`}>
+          <div className="bar-col" key={d.date} title={`${d.date} · ${d.requests} 次 · ${d.estimated ? "≈" : ""}${d.totalTokens} tokens`}>
             <div className="bar-track">
               <motion.div
                 className={"bar-fill" + (today ? " today" : "")}

@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // tokenUsage 是从上游响应里旁路截获的 token 用量。
@@ -16,21 +18,28 @@ type tokenUsage struct {
 	Prompt     int
 	Completion int
 	Total      int
+	Est        bool
 }
 
 // usageTap 在转发响应时保留尾部数据，结束时从中提取最后一次 usage。
 // 流式只保留尾部 256KB，非流式最多 8MB，避免长对话占内存。
 type usageTap struct {
-	buf []byte
-	max int
+	buf    []byte
+	max    int
+	stream bool
 }
 
 func newUsageTap(stream bool) *usageTap {
 	max := 8 << 20
 	if stream {
-		max = 256 << 10
+		max = 2 << 20 // 流式保留完整文本用于缺 usage 时的字符估算
 	}
-	return &usageTap{max: max}
+	return &usageTap{max: max, stream: stream}
+}
+
+// Bytes 返回旁路缓存的响应内容副本。
+func (t *usageTap) Bytes() []byte {
+	return append([]byte(nil), t.buf...)
 }
 
 func (t *usageTap) Write(p []byte) {
@@ -86,6 +95,7 @@ type usageBucket struct {
 	Requests   int64 `json:"requests"`
 	Prompt     int64 `json:"promptTokens"`
 	Completion int64 `json:"completionTokens"`
+	Estimated  bool  `json:"estimated,omitempty"`
 }
 
 type usageDisk struct {
@@ -142,6 +152,7 @@ func (u *usageStore) Add(platform, model string, tu tokenUsage, at time.Time) {
 	b.Requests++
 	b.Prompt += int64(tu.Prompt)
 	b.Completion += int64(tu.Completion)
+	b.Estimated = b.Estimated || tu.Est
 	u.dirty = true
 	u.mu.Unlock()
 }
@@ -192,6 +203,7 @@ func (u *usageStore) View(prices map[string]ModelPrice, days int) []UsageDay {
 				Prompt:     b.Prompt,
 				Completion: b.Completion,
 				Total:      b.Prompt + b.Completion,
+				Estimated:  b.Estimated,
 				Cost:       priceFor(prices, model, b.Prompt, b.Completion),
 			})
 		}
@@ -213,11 +225,119 @@ func (u *usageStore) View(prices map[string]ModelPrice, days int) []UsageDay {
 			d.Prompt += r.Prompt
 			d.Completion += r.Completion
 			d.Total += r.Total
+			d.Estimated = d.Estimated || r.Estimated
 			d.Cost += r.Cost
 		}
 		out = append(out, d)
 	}
 	return out
+}
+
+// estimateTokens 在拿到 200 响应但没有 usage 时按字符估算 token：
+// 中日韩文字约 1 字 1 token，其他字符约 4 字符 1 token。
+func estimateTokens(s string) int {
+	cjk, other := 0, 0
+	for _, r := range s {
+		switch {
+		case unicode.Is(unicode.Han, r), unicode.Is(unicode.Hiragana, r),
+			unicode.Is(unicode.Katakana, r), unicode.Is(unicode.Hangul, r):
+			cjk++
+		default:
+			other++
+		}
+	}
+	n := cjk + other/4
+	if n == 0 && other > 0 {
+		n = 1
+	}
+	return n
+}
+
+// estimatePromptTokens 从请求 messages/tools 里提取文本估算输入 tokens。
+func estimatePromptTokens(raw json.RawMessage) int {
+	if len(raw) == 0 {
+		return 0
+	}
+	var msgs []map[string]any
+	if json.Unmarshal(raw, &msgs) != nil {
+		return 0
+	}
+	var b strings.Builder
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case string:
+			b.WriteString(x)
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		case map[string]any:
+			for k, e := range x {
+				if k == "role" || k == "type" {
+					continue
+				}
+				walk(e)
+			}
+		}
+	}
+	for _, m := range msgs {
+		if c, ok := m["content"]; ok {
+			walk(c)
+		}
+		if tc, ok := m["tool_calls"]; ok {
+			walk(tc)
+		}
+	}
+	return estimateTokens(b.String())
+}
+
+// extractCompletionText 从流式 SSE 或非流式 JSON 里提取助手输出文本，用于估算。
+func extractCompletionText(stream bool, data []byte) string {
+	var b strings.Builder
+	if stream {
+		for _, line := range bytes.Split(data, []byte("\n")) {
+			line = bytes.TrimSpace(line)
+			if !bytes.HasPrefix(line, []byte("data:")) {
+				continue
+			}
+			payload := bytes.TrimSpace(bytes.TrimPrefix(line, []byte("data:")))
+			if len(payload) == 0 || bytes.Equal(payload, []byte("[DONE]")) {
+				continue
+			}
+			var obj struct {
+				Choices []struct {
+					Delta struct {
+						Content   string `json:"content"`
+						Reasoning string `json:"reasoning_content"`
+					} `json:"delta"`
+				} `json:"choices"`
+			}
+			if json.Unmarshal(payload, &obj) != nil {
+				continue
+			}
+			for _, ch := range obj.Choices {
+				b.WriteString(ch.Delta.Content)
+				b.WriteString(ch.Delta.Reasoning)
+			}
+		}
+		return b.String()
+	}
+	var obj struct {
+		Choices []struct {
+			Message struct {
+				Content   string `json:"content"`
+				Reasoning string `json:"reasoning_content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if json.Unmarshal(data, &obj) == nil {
+		for _, ch := range obj.Choices {
+			b.WriteString(ch.Message.Content)
+			b.WriteString(ch.Message.Reasoning)
+		}
+	}
+	return b.String()
 }
 
 // priceFor 按 每百万 token 单价计算成本；模型名不区分大小写匹配。

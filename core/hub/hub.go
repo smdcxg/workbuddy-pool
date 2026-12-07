@@ -978,6 +978,13 @@ func (h *Hub) handleChat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	usage := tap.Usage()
+	if usage.Total == 0 {
+		prompt := estimatePromptTokens(payload["messages"])
+		completion := estimateTokens(extractCompletionText(stream, tap.Bytes()))
+		if prompt+completion > 0 {
+			usage = tokenUsage{Prompt: prompt, Completion: completion, Total: prompt + completion, Est: true}
+		}
+	}
 	rec := ChatRecord{
 		At:         time.Now().Format("01-02 15:04:05"),
 		Model:      model,
@@ -989,6 +996,7 @@ func (h *Hub) handleChat(w http.ResponseWriter, r *http.Request) {
 		Prompt:     usage.Prompt,
 		Completion: usage.Completion,
 		Total:      usage.Total,
+		Estimated:  usage.Est,
 		Stream:     stream,
 	}
 	if resp.StatusCode == 200 {

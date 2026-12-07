@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -159,5 +160,37 @@ func TestUsageStoreAggregatesAndPersists(t *testing.T) {
 	v2 := u2.View(nil, 7)
 	if len(v2) != 1 || v2[0].Total != 190 || v2[0].Requests != 3 {
 		t.Fatalf("reload: %+v", v2)
+	}
+}
+
+func TestEstimateTokensFallback(t *testing.T) {
+	if n := estimateTokens("你好世界"); n != 4 {
+		t.Fatalf("CJK estimate = %d, want 4", n)
+	}
+	if n := estimateTokens("hello world"); n != 2 {
+		t.Fatalf("ASCII estimate = %d, want 2", n)
+	}
+	msgs := json.RawMessage(`[{"role":"user","content":"你好，帮我写个函数"},{"role":"assistant","content":[{"type":"text","text":"好的"}]}]`)
+	if n := estimatePromptTokens(msgs); n <= 0 {
+		t.Fatalf("prompt estimate = %d", n)
+	}
+	stream := []byte("data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"世界\"}}]}\n\ndata: [DONE]\n\n")
+	if text := extractCompletionText(true, stream); text != "你好世界" {
+		t.Fatalf("stream text = %q", text)
+	}
+	plain := []byte(`{"choices":[{"message":{"content":"hello"}}]}`)
+	if text := extractCompletionText(false, plain); text != "hello" {
+		t.Fatalf("json text = %q", text)
+	}
+}
+
+func TestUsageStoreKeepsEstimatedFlag(t *testing.T) {
+	dir := t.TempDir()
+	u := newUsageStore(dir)
+	u.Add("workbuddy", "glm-5.4", tokenUsage{Prompt: 10, Completion: 5, Total: 15, Est: true}, time.Now())
+	u.Flush(true)
+	v := u.View(nil, 7)
+	if len(v) != 1 || !v[0].Estimated || !v[0].Rows[0].Estimated {
+		t.Fatalf("estimated flag not preserved: %+v", v)
 	}
 }

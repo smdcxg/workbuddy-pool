@@ -192,12 +192,13 @@ export default function Overview({ st, logs, refresh, notify, go }) {
             <>
               <div className="ov-mini-stats">
                 <div><div className="n">{usage[0].requests}</div><div className="l">今日请求</div></div>
-                <div><div className="n">{fmtTokens(usage[0].totalTokens)}</div><div className="l">今日 tokens</div></div>
+                <div><div className="n">{usage[0].estimated ? "≈" : ""}{fmtTokens(usage[0].totalTokens)}</div><div className="l">今日 tokens</div></div>
                 <div><div className="n">{fmtCost(usage[0].cost)}</div><div className="l">今日费用</div></div>
               </div>
               <Bars data={[...usage].reverse()} reduce={reduceMotion} />
               <div className="ov-foot-note">
-                近 7 天 {usage.reduce((s, d) => s + d.requests, 0)} 次 · {fmtTokens(usage.reduce((s, d) => s + d.totalTokens, 0))} tokens · 费用 {fmtCost(usage.reduce((s, d) => s + d.cost, 0))}
+                近 7 天 {usage.reduce((s, d) => s + d.requests, 0)} 次 · {usage.some((d) => d.estimated) ? "≈" : ""}{fmtTokens(usage.reduce((s, d) => s + d.totalTokens, 0))} tokens · 费用 {usage.some((d) => d.estimated) ? "≈" : ""}{fmtCost(usage.reduce((s, d) => s + d.cost, 0))}
+                {usage.some((d) => d.estimated) ? "（≈ 为上游未返回 usage 时的字符估算）" : ""}
               </div>
             </>
           )}
@@ -279,7 +280,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
                             : <span className="tag yellow" title={r.error || ""}>{r.status || "失败"}</span>}
                         </td>
                         <td>{r.durationMs}ms</td>
-                        <td>{r.totalTokens ? `${r.totalTokens}（${r.promptTokens || 0}/${r.completionTokens || 0}）` : "-"}</td>
+                        <td>{r.totalTokens ? `${r.estimated ? "≈" : ""}${r.totalTokens}（${r.promptTokens || 0}/${r.completionTokens || 0}）` : "-"}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -299,7 +300,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
                     <div className="usage-day-head">
                       <span className="d mono">{d.date}</span>
                       <span>{d.requests} 次</span>
-                      <span>{fmtTokens(d.totalTokens)} tokens</span>
+                      <span>{d.estimated ? "≈" : ""}{fmtTokens(d.totalTokens)} tokens</span>
                       <span>费用 {fmtCost(d.cost)}</span>
                       <span className="spacer" />
                       <span className="muted">输入 {d.promptTokens} / 输出 {d.completionTokens}</span>
@@ -316,7 +317,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
                             <td>{r.requests}</td>
                             <td>{r.promptTokens}</td>
                             <td>{r.completionTokens}</td>
-                            <td>{r.totalTokens}</td>
+                            <td>{r.estimated ? "≈" : ""}{r.totalTokens}</td>
                             <td>{fmtCost(r.cost)}</td>
                           </tr>
                         ))}

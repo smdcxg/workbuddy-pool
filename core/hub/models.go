@@ -34,6 +34,7 @@ type ChatRecord struct {
 	Prompt     int    `json:"promptTokens,omitempty"`
 	Completion int    `json:"completionTokens,omitempty"`
 	Total      int    `json:"totalTokens,omitempty"`
+	Estimated  bool   `json:"estimated,omitempty"`
 	Stream     bool   `json:"stream,omitempty"`
 	Err        string `json:"error,omitempty"`
 }
@@ -46,6 +47,7 @@ type UsageRow struct {
 	Prompt     int64   `json:"promptTokens"`
 	Completion int64   `json:"completionTokens"`
 	Total      int64   `json:"totalTokens"`
+	Estimated  bool    `json:"estimated,omitempty"`
 	Cost       float64 `json:"cost"`
 }
 
@@ -56,6 +58,7 @@ type UsageDay struct {
 	Prompt     int64      `json:"promptTokens"`
 	Completion int64      `json:"completionTokens"`
 	Total      int64      `json:"totalTokens"`
+	Estimated  bool       `json:"estimated,omitempty"`
 	Cost       float64    `json:"cost"`
 	Rows       []UsageRow `json:"rows"`
 }
