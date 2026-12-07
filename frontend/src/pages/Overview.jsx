@@ -293,7 +293,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
             {usage.length === 0 ? (
               <div className="field-note">还没有 token 用量记录。成功请求后按天累计到 usage.json。</div>
             ) : (
-              <div style={{ maxHeight: "62vh", overflow: "auto" }}>
+              <div className="usage-scroll" style={{ maxHeight: "62vh" }}>
                 {usage.map((d) => (
                   <div className="usage-day" key={d.date}>
                     <div className="usage-day-head">

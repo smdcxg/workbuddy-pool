@@ -773,6 +773,45 @@ table.grid tbody tr:hover { background: rgba(255,255,255,.03); }
   box-shadow: 0 26px 70px rgba(0, 0, 0, .55);
   animation: pageIn .25s var(--ease);
 }
+
+/* 统一暗色滚动条：弹窗、表格、下拉、用量明细 */
+.modal, .table-wrap, .msel-list, .usage-scroll, .sidebar, .content {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.18) transparent;
+}
+.modal::-webkit-scrollbar,
+.table-wrap::-webkit-scrollbar,
+.msel-list::-webkit-scrollbar,
+.usage-scroll::-webkit-scrollbar,
+.sidebar::-webkit-scrollbar,
+.content::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+.modal::-webkit-scrollbar-track,
+.table-wrap::-webkit-scrollbar-track,
+.msel-list::-webkit-scrollbar-track,
+.usage-scroll::-webkit-scrollbar-track,
+.sidebar::-webkit-scrollbar-track,
+.content::-webkit-scrollbar-track { background: transparent; }
+.modal::-webkit-scrollbar-thumb,
+.table-wrap::-webkit-scrollbar-thumb,
+.msel-list::-webkit-scrollbar-thumb,
+.usage-scroll::-webkit-scrollbar-thumb,
+.sidebar::-webkit-scrollbar-thumb,
+.content::-webkit-scrollbar-thumb {
+  background: rgba(255,255,255,.14);
+  border-radius: 99px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.modal::-webkit-scrollbar-thumb:hover,
+.table-wrap::-webkit-scrollbar-thumb:hover,
+.msel-list::-webkit-scrollbar-thumb:hover,
+.usage-scroll::-webkit-scrollbar-thumb:hover,
+.sidebar::-webkit-scrollbar-thumb:hover,
+.content::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.26); background-clip: padding-box; }
+.modal::-webkit-scrollbar-corner,
+.table-wrap::-webkit-scrollbar-corner,
+.usage-scroll::-webkit-scrollbar-corner { background: transparent; }
+.usage-scroll { overflow: auto; }
 .modal h3 { margin: 0 0 10px; font-size: 15px; }
 .modal textarea {
   width: 100%; min-height: 108px; resize: vertical;
