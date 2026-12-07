@@ -3,6 +3,7 @@ import { Api } from "../lib/wails.js";
 import { fmtCredit } from "../lib/format.js";
 import { motion, AnimatePresence, useReducedMotion, staggerContainer, fadeUp } from "../lib/motion.jsx";
 import { Donut, Bars, Ring, Modal } from "../components/ovcharts.jsx";
+import AnimatedNumber from "../components/AnimatedNumber.jsx";
 
 const PLATFORM_COLORS = { workbuddy: "#4f8cff", qoder: "#34d399", trae: "#fbbf24" };
 
@@ -121,7 +122,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
         <motion.div className="kpi" variants={fadeUp} whileHover={reduceMotion ? undefined : { y: -3 }}>
           <span className="kpi-icon">◉</span>
           <div className="kpi-label">可用账号</div>
-          <div className="kpi-value">{st.enabledCount || 0}<span className="muted" style={{ fontSize: 14 }}> / {st.accountCount || 0}</span></div>
+          <div className="kpi-value"><AnimatedNumber value={st.enabledCount || 0} /><span className="muted" style={{ fontSize: 14 }}> / {st.accountCount || 0}</span></div>
           <div className="kpi-hint">
             冷却 {st.coolingCount || 0} · 失效 {invalidCount}
           </div>
@@ -129,7 +130,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
         <motion.div className={"kpi" + (st.creditsKnown ? " accent" : "")} variants={fadeUp} whileHover={reduceMotion ? undefined : { y: -3 }}>
           <span className="kpi-icon">✦</span>
           <div className="kpi-label">剩余积分</div>
-          <div className="kpi-value">{st.creditsKnown ? fmtCredit(st.creditsTotal) : "-"}</div>
+          <div className="kpi-value"><AnimatedNumber value={st.creditsKnown ? st.creditsTotal : null} format={fmtCredit} /></div>
           <div className="kpi-hint">
             {st.creditsKnown
               ? quotaTotalSum > 0
@@ -141,7 +142,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
         <motion.div className="kpi" variants={fadeUp} whileHover={reduceMotion ? undefined : { y: -3 }}>
           <span className="kpi-icon">✓</span>
           <div className="kpi-label">今日签到</div>
-          <div className="kpi-value">{st.checkedInToday || 0}<span className="muted" style={{ fontSize: 14 }}> / {st.enabledCount || 0}</span></div>
+          <div className="kpi-value"><AnimatedNumber value={st.checkedInToday || 0} /><span className="muted" style={{ fontSize: 14 }}> / {st.enabledCount || 0}</span></div>
           <div className="kpi-hint">{st.autoCheckin ? "自动领取已开启" : "自动领取未开启"}</div>
         </motion.div>
         <motion.div className={"kpi" + (st.running ? " accent" : "")} variants={fadeUp} whileHover={reduceMotion ? undefined : { y: -3 }}>
@@ -162,7 +163,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
           <div className="ov-split">
             <Donut
               items={platformStats.map((p) => ({ value: p.known ? p.credits : 0, color: PLATFORM_COLORS[p.platform] }))}
-              centerTop={st.creditsKnown ? fmtCredit(st.creditsTotal) : "—"}
+              centerTop={<AnimatedNumber value={st.creditsKnown ? st.creditsTotal : null} format={fmtCredit} placeholder="—" />}
               centerSub="剩余积分"
               size={112}
             />
@@ -173,7 +174,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
                   <span className="ov-legend-name">{p.label}</span>
                   <span title={`已启用 ${p.enabled} / 共 ${p.total}`}>{p.enabled}/{p.total}</span>
                   <span className="spacer" />
-                  <span className="mono">{p.known ? fmtCredit(p.credits) : "—"}</span>
+                  <span className="mono"><AnimatedNumber value={p.known ? p.credits : null} format={fmtCredit} placeholder="—" /></span>
                 </div>
               ))}
             </div>
@@ -186,22 +187,39 @@ export default function Overview({ st, logs, refresh, notify, go }) {
             <span className="spacer" />
             <button style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setModal("usage")}>用量明细</button>
           </div>
-          {usage.length === 0 ? (
-            <div className="field-note" style={{ margin: "auto 0" }}>还没有 token 用量记录，成功请求后按天累计。</div>
-          ) : (
-            <>
-              <div className="ov-mini-stats">
-                <div><div className="n">{usage[0].requests}</div><div className="l">今日请求</div></div>
-                <div><div className="n">{usage[0].estimated ? "≈" : ""}{fmtTokens(usage[0].totalTokens)}</div><div className="l">今日 tokens</div></div>
-                <div><div className="n">{fmtCost(usage[0].cost)}</div><div className="l">今日费用</div></div>
-              </div>
-              <Bars data={[...usage].reverse()} reduce={reduceMotion} />
-              <div className="ov-foot-note">
-                近 7 天 {usage.reduce((s, d) => s + d.requests, 0)} 次 · {usage.some((d) => d.estimated) ? "≈" : ""}{fmtTokens(usage.reduce((s, d) => s + d.totalTokens, 0))} tokens · 费用 {usage.some((d) => d.estimated) ? "≈" : ""}{fmtCost(usage.reduce((s, d) => s + d.cost, 0))}
-                {usage.some((d) => d.estimated) ? "（≈ 为上游未返回 usage 时的字符估算）" : ""}
-              </div>
-            </>
-          )}
+          <AnimatePresence mode="wait" initial={false}>
+            {usage.length === 0 ? (
+              <motion.div
+                key="empty"
+                className="field-note"
+                style={{ margin: "auto 0" }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+              >
+                还没有 token 用量记录，成功请求后按天累计。
+              </motion.div>
+            ) : (
+              <motion.div
+                key="data"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3 }}
+              >
+                <div className="ov-mini-stats">
+                  <div><div className="n"><AnimatedNumber value={usage[0].requests} /></div><div className="l">今日请求</div></div>
+                  <div><div className="n">{usage[0].estimated ? "≈" : ""}<AnimatedNumber value={usage[0].totalTokens} format={fmtTokens} /></div><div className="l">今日 tokens</div></div>
+                  <div><div className="n"><AnimatedNumber value={usage[0].cost > 0 ? usage[0].cost : null} format={fmtCost} /></div><div className="l">今日费用</div></div>
+                </div>
+                <Bars data={[...usage].reverse()} reduce={reduceMotion} />
+                <div className="ov-foot-note">
+                  近 7 天 {usage.reduce((s, d) => s + d.requests, 0)} 次 · {usage.some((d) => d.estimated) ? "≈" : ""}{fmtTokens(usage.reduce((s, d) => s + d.totalTokens, 0))} tokens · 费用 {usage.some((d) => d.estimated) ? "≈" : ""}{fmtCost(usage.reduce((s, d) => s + d.cost, 0))}
+                  {usage.some((d) => d.estimated) ? "（≈ 为上游未返回 usage 时的字符估算）" : ""}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </motion.div>
 
         <motion.div className="card ov-card" variants={fadeUp}>
@@ -211,12 +229,12 @@ export default function Overview({ st, logs, refresh, notify, go }) {
             <button style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setModal("recent")}>最近请求</button>
           </div>
           <div className="ov-req">
-            <Ring pct={successRate || 0} label={successRate === null ? "—" : successRate + "%"} />
+            <Ring pct={successRate || 0} label={<AnimatedNumber value={successRate} format={(v) => (v >= 99.95 ? "100%" : v.toFixed(1) + "%")} placeholder="—" />} />
             <div className="ov-req-nums">
-              <div><b>{st.requests || 0}</b>成功</div>
-              <div><b>{st.requestErrors || 0}</b>失败</div>
+              <div><b><AnimatedNumber value={st.requests || 0} /></b>成功</div>
+              <div><b><AnimatedNumber value={st.requestErrors || 0} /></b>失败</div>
               <div><b className="mono" style={{ fontSize: 13 }}>{lastReqText}</b>最近请求</div>
-              <div><b>{st.coolingCount || 0}</b>冷却账号</div>
+              <div><b><AnimatedNumber value={st.coolingCount || 0} /></b>冷却账号</div>
             </div>
           </div>
           {st.lastChatError ? <div className="acct-err" style={{ marginTop: 8 }} title={st.lastChatError}>最近失败：{st.lastChatError}</div> : null}
@@ -402,11 +420,11 @@ function AccountPanel({ a, current, reqs, onPick, pickBusy }) {
 
       <div className="acct-nums">
         <div>
-          <div className="acct-remain" title={[a.baseCredits>0?`基础 ${fmtCredit(a.baseCredits)}`:"", a.benefitCredit>0?`平台奖励 ${fmtCredit(a.benefitCredit)}`:"", a.bonusCredits>0?`赠送 ${fmtCredit(a.bonusCredits)}`:"", a.addonCredits>0?`加购 ${fmtCredit(a.addonCredits)}`:""].filter(Boolean).join(" · ")}>{known ? fmtCredit(a.credits) : "—"}</div>
+          <div className="acct-remain" title={[a.baseCredits>0?`基础 ${fmtCredit(a.baseCredits)}`:"", a.benefitCredit>0?`平台奖励 ${fmtCredit(a.benefitCredit)}`:"", a.bonusCredits>0?`赠送 ${fmtCredit(a.bonusCredits)}`:"", a.addonCredits>0?`加购 ${fmtCredit(a.addonCredits)}`:""].filter(Boolean).join(" · ")}><AnimatedNumber value={known ? a.credits : null} format={fmtCredit} placeholder="—" /></div>
           <div className="acct-total">剩余{hasTotal ? ` / 总量 ${fmtCredit(total)}` : ""}</div>
         </div>
         <div className="acct-used">
-          {known ? (hasTotal ? `已用 ${fmtCredit(used)}` : "未提供总量") : (a.creditsErr ? "查询失败" : "未查询")}
+          {known ? (hasTotal ? <>已用 <AnimatedNumber value={used} format={fmtCredit} /></> : "未提供总量") : (a.creditsErr ? "查询失败" : "未查询")}
           {a.creditsErr ? <div className="acct-err" title={a.creditsErr}>刷新积分重试</div> : null}
         </div>
       </div>
@@ -417,8 +435,8 @@ function AccountPanel({ a, current, reqs, onPick, pickBusy }) {
             <div className="quota-remain" style={{ width: pct + "%" }} />
           </div>
           <div className="quota-legend">
-            <span>已用 {fmtCredit(used)}</span>
-            <span>{pctText} 可用</span>
+            <span>已用 <AnimatedNumber value={used} format={fmtCredit} /></span>
+            <span><AnimatedNumber value={pct} format={(v) => (v >= 99.95 ? "100%" : v.toFixed(1) + "%")} /> 可用</span>
           </div>
         </>
       ) : null}
