@@ -48,3 +48,35 @@ func TestBuildCodeAndDefaultFunction(t *testing.T) {
 		t.Fatalf("auto must keep inline_chat, got function %q", got)
 	}
 }
+
+func TestClaimStatePersistsAcrossRestart(t *testing.T) {
+	dir := t.TempDir()
+	m1, err := NewManager(dir, nil)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	now := time.Now()
+	m1.mu.Lock()
+	m1.claims["t1"] = claimState{At: now, Result: "replayed"}
+	m1.claims["old"] = claimState{At: now.AddDate(0, 0, -10), Result: "ok"}
+	m1.mu.Unlock()
+	m1.saveClaims()
+
+	m2, err := NewManager(dir, nil)
+	if err != nil {
+		t.Fatalf("NewManager2: %v", err)
+	}
+	m2.mu.Lock()
+	ck, ok := m2.claims["t1"]
+	_, oldKept := m2.claims["old"]
+	m2.mu.Unlock()
+	if !ok {
+		t.Fatal("重启后应恢复当日签到状态")
+	}
+	if !sameDay(ck.At, time.Now()) || (ck.Result != "ok" && ck.Result != "replayed") {
+		t.Fatalf("恢复的签到状态不正确: %+v", ck)
+	}
+	if oldKept {
+		t.Fatal("超过 7 天的签到记录应被清理")
+	}
+}

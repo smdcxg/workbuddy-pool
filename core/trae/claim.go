@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
 	"workbuddy-pool/core/wb"
@@ -128,6 +130,7 @@ func (m *Manager) setClaim(id, result string, amount int) {
 	prev.Result = result
 	m.claims[id] = prev
 	m.mu.Unlock()
+	m.saveClaims()
 }
 
 // CheckinStatuses 查询全池签到状态（不领取）。
@@ -240,4 +243,53 @@ func (m *Manager) ClaimAll(ctx context.Context) ClaimSummary {
 		_ = m.RefreshCredits(ctx)
 	}
 	return sum
+}
+
+// claimsFile 保存签到结果，重启后仍能显示当日已签到。
+func (m *Manager) claimsFile() string {
+	return filepath.Join(m.dataDir, "trae-claims.json")
+}
+
+type claimsDisk struct {
+	Claims map[string]claimState `json:"claims"`
+}
+
+func (m *Manager) loadClaims() {
+	raw, err := os.ReadFile(m.claimsFile())
+	if err != nil {
+		return
+	}
+	var d claimsDisk
+	if json.Unmarshal(raw, &d) != nil || d.Claims == nil {
+		return
+	}
+	cutoff := time.Now().AddDate(0, 0, -7)
+	m.mu.Lock()
+	for id, ck := range d.Claims {
+		if ck.At.IsZero() || ck.At.Before(cutoff) {
+			continue
+		}
+		m.claims[id] = ck
+	}
+	m.mu.Unlock()
+}
+
+func (m *Manager) saveClaims() {
+	m.mu.Lock()
+	cp := make(map[string]claimState, len(m.claims))
+	for k, v := range m.claims {
+		cp[k] = v
+	}
+	m.mu.Unlock()
+	raw, err := json.MarshalIndent(claimsDisk{Claims: cp}, "", "  ")
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(m.dataDir, 0o700); err != nil {
+		return
+	}
+	tmp := m.claimsFile() + ".tmp"
+	if os.WriteFile(tmp, raw, 0o600) == nil {
+		_ = os.Rename(tmp, m.claimsFile())
+	}
 }

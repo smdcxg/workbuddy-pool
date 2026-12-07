@@ -83,6 +83,7 @@ func (p *Pool) Reload() error {
 		p.pinned = ""
 	}
 	p.mu.Unlock()
+	p.loadCheckins()
 	return nil
 }
 
@@ -302,7 +303,7 @@ func (p *Pool) Views() []AccountView {
 			}
 		}
 		if ck, ok := p.checkins[a.ID]; ok {
-			v.TodayCheckedIn = ck.checked
+			v.TodayCheckedIn = checkedToday(ck)
 			v.StreakDays = ck.streak
 			v.DailyCredit = ck.dailyCredit
 			v.CheckinErr = ck.err

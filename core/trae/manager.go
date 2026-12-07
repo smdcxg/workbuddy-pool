@@ -61,6 +61,7 @@ func NewManager(dataDir string, logf func(string, ...any)) (*Manager, error) {
 	if err := m.load(); err != nil {
 		logf("加载 Trae 号池失败: %v", err)
 	}
+	m.loadClaims()
 	m.gw = gateway.NewServer(m)
 	m.gw.Logf = logf
 	return m, nil
@@ -280,7 +281,6 @@ func (m *Manager) Delete(ids []string) error {
 		del[id] = true
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	kept := m.accounts[:0]
 	for _, a := range m.accounts {
 		if !del[a.ID] {
@@ -297,7 +297,13 @@ func (m *Manager) Delete(ids []string) error {
 	if m.active != "" && del[m.active] {
 		m.active = ""
 	}
-	return m.saveLocked()
+	err := m.saveLocked()
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	m.saveClaims()
+	return nil
 }
 
 func (m *Manager) SetActive(id string) error {

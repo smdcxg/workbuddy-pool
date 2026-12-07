@@ -241,6 +241,7 @@ Windows 默认数据目录：
 | `settings.json` | 自动领取等设置 |
 | `usage.json` | 按天累计的 token 用量（最多 60 天） |
 | `ui-settings.json` | 关闭窗口是否最小化到托盘 |
+| `trae-claims.json` / `qoder-claims.json` / `wb-checkins.json` | 各平台签到结果（账号 ID、时间、结果，不含凭据），重启后仍显示当日已签 |
 | `ca\ca.crt` / `ca\ca.key` | 抓号根证书及私钥（CN 为 `WorkBuddy Pool Capture CA`） |
 
 `secrets.json` 是旧版单账号凭据文件，仅在迁移时读取，新版本正常使用 `accounts.json`。

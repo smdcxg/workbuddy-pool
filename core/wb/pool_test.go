@@ -232,3 +232,26 @@ func TestPoolPinnedSelection(t *testing.T) {
 		t.Fatalf("pinned should be cleared after delete, got %q", p.PinnedID())
 	}
 }
+
+func TestCheckinPersistsAcrossReload(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "accounts.json")
+	p := NewPool(path, "http://127.0.0.1:1", nil)
+	p.setCheckin("w1", checkinState{active: true, checked: true, streak: 6, dailyCredit: 100, at: time.Now()})
+
+	p2 := NewPool(path, "http://127.0.0.1:1", nil)
+	p2.loadCheckins()
+	p2.mu.Lock()
+	ck := p2.checkins["w1"]
+	p2.mu.Unlock()
+	if !checkedToday(ck) || ck.streak != 6 || ck.dailyCredit != 100 {
+		t.Fatalf("重启后签到状态不正确: %+v", ck)
+	}
+
+	// 昨天的记录不算今日已签。
+	p3 := NewPool(path, "http://127.0.0.1:1", nil)
+	p3.setCheckin("w1", checkinState{checked: true, at: time.Now().AddDate(0, 0, -1)})
+	if checkedToday(p3.checkins["w1"]) {
+		t.Fatal("昨天的签到不应显示为今日已签")
+	}
+}

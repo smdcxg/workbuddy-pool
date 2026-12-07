@@ -145,9 +145,7 @@ func (p *Pool) CheckinStatuses(ctx context.Context) []AccountCheckin {
 		go func() {
 			defer wg.Done()
 			st := p.fetchCheckin(ctx, a)
-			p.mu.Lock()
-			p.checkins[a.ID] = st
-			p.mu.Unlock()
+			p.setCheckin(a.ID, st)
 			mu.Lock()
 			v := AccountCheckin{
 				ID: a.ID, UserID: a.UserID, Nickname: a.Nickname,
@@ -176,9 +174,7 @@ func (p *Pool) ClaimDaily(ctx context.Context) []ClaimResult {
 		}
 		res := ClaimResult{ID: a.ID, UserID: a.UserID, Nickname: a.Nickname, At: time.Now().Format(time.RFC3339)}
 		st := p.fetchCheckin(ctx, a)
-		p.mu.Lock()
-		p.checkins[a.ID] = st
-		p.mu.Unlock()
+		p.setCheckin(a.ID, st)
 		if st.err != "" {
 			res.Error = st.err
 			out = append(out, res)
@@ -218,9 +214,7 @@ func (p *Pool) ClaimDaily(ctx context.Context) []ClaimResult {
 			p.mu.Unlock()
 			st.checked = true
 			st.at = time.Now()
-			p.mu.Lock()
-			p.checkins[a.ID] = st
-			p.mu.Unlock()
+			p.setCheckin(a.ID, st)
 		}
 		out = append(out, res)
 	}
