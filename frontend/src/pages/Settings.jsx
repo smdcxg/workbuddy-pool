@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Api, openExternal } from "../lib/wails.js";
 import { copyText } from "../lib/format.js";
+import { motion, AnimatePresence } from "../lib/motion.jsx";
 
 const EMPTY_ALIAS = { id: "", name: "", workbuddy: "", qoder: "", trae: "", platform: "" };
 
@@ -286,8 +287,17 @@ export default function Settings({ st, refresh, notify }) {
             <div style={{ display: "grid", gridTemplateColumns: "1.1fr 0.9fr 1.1fr 1.4fr 1.4fr 1.4fr 56px", gap: 8, fontSize: 12, color: "rgba(255,255,255,.6)" }}>
               <span>自定义模型 ID</span><span>显示名</span><span>平台策略</span><span>WorkBuddy 模型</span><span>Qoder 模型</span><span>Trae CN 模型</span><span />
             </div>
+            <AnimatePresence initial={false}>
             {aliases.map((a, i) => (
-              <div key={i} style={{ display: "grid", gridTemplateColumns: "1.1fr 0.9fr 1.1fr 1.4fr 1.4fr 1.4fr 56px", gap: 8, alignItems: "start" }}>
+              <motion.div
+                key={`${a.id || "new"}-${i}`}
+                layout
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, x: -10 }}
+                transition={{ duration: 0.22 }}
+                style={{ display: "grid", gridTemplateColumns: "1.1fr 0.9fr 1.1fr 1.4fr 1.4fr 1.4fr 56px", gap: 8, alignItems: "start" }}
+              >
                 <input style={inp} value={a.id || ""} placeholder="如 deepseek-v4" onChange={(e) => updAlias(i, { id: e.target.value })} />
                 <input style={inp} value={a.name || ""} placeholder="显示名（可选）" onChange={(e) => updAlias(i, { name: e.target.value })} />
                 <ModelSelect
@@ -304,8 +314,9 @@ export default function Settings({ st, refresh, notify }) {
                 <ModelSelect value={a.qoder || ""} options={qdModels} onChange={(v) => updAlias(i, { qoder: v })} />
                 <ModelSelect value={a.trae || ""} options={trModels} onChange={(v) => updAlias(i, { trae: v })} />
                 <button disabled={mapBusy} onClick={() => delAlias(i)}>删除</button>
-              </div>
+              </motion.div>
             ))}
+            </AnimatePresence>
           </div>
         )}
       </div>
@@ -329,14 +340,24 @@ export default function Settings({ st, refresh, notify }) {
             <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr 56px", gap: 8, fontSize: 12, color: "rgba(255,255,255,.6)" }}>
               <span>模型名（与请求 model 一致）</span><span>输入 / 百万 token</span><span>输出 / 百万 token</span><span />
             </div>
+            <AnimatePresence initial={false}>
             {prices.map((p, i) => (
-              <div key={i} style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr 56px", gap: 8 }}>
+              <motion.div
+                key={`${p.model || "new"}-${i}`}
+                layout
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, x: -10 }}
+                transition={{ duration: 0.22 }}
+                style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr 56px", gap: 8 }}
+              >
                 <input style={inp} value={p.model || ""} placeholder="如 glm-5.4" onChange={(e) => updPrice(i, { model: e.target.value })} />
                 <input style={inp} value={p.in} placeholder="0" onChange={(e) => updPrice(i, { in: e.target.value })} />
                 <input style={inp} value={p.out} placeholder="0" onChange={(e) => updPrice(i, { out: e.target.value })} />
                 <button disabled={priceBusy} onClick={() => delPrice(i)}>删除</button>
-              </div>
+              </motion.div>
             ))}
+            </AnimatePresence>
           </div>
         )}
       </div>

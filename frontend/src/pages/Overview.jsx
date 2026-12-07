@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Api } from "../lib/wails.js";
 import { fmtCredit } from "../lib/format.js";
+import { motion, AnimatePresence, useReducedMotion, staggerContainer, fadeUp } from "../lib/motion.jsx";
 
 export default function Overview({ st, logs, refresh, notify, go }) {
   const [creditsBusy, setCreditsBusy] = useState(false);
@@ -8,6 +9,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
   const [pickBusy, setPickBusy] = useState("");
   const [recent, setRecent] = useState([]);
   const [usage, setUsage] = useState([]);
+  const reduceMotion = useReducedMotion();
   const reqCount = (st.requests || 0) + (st.requestErrors || 0);
 
   useEffect(() => {
@@ -117,16 +119,16 @@ export default function Overview({ st, logs, refresh, notify, go }) {
         <button className="primary" disabled={claimBusy} onClick={claimDaily}>{claimBusy ? "领取中…" : "一键领取"}</button>
       </div>
 
-      <div className="kpi-grid">
-        <div className="kpi">
+      <motion.div className="kpi-grid" variants={staggerContainer} initial="initial" animate="animate">
+        <motion.div className="kpi" variants={fadeUp} whileHover={reduceMotion ? undefined : { y: -3 }}>
           <span className="kpi-icon">◉</span>
           <div className="kpi-label">可用账号</div>
           <div className="kpi-value">{st.enabledCount || 0}<span className="muted" style={{ fontSize: 14 }}> / {st.accountCount || 0}</span></div>
           <div className="kpi-hint">
             冷却 {st.coolingCount || 0} · 失效 {invalidCount}
           </div>
-        </div>
-        <div className={"kpi" + (st.creditsKnown ? " accent" : "")}>
+        </motion.div>
+        <motion.div className={"kpi" + (st.creditsKnown ? " accent" : "")} variants={fadeUp} whileHover={reduceMotion ? undefined : { y: -3 }}>
           <span className="kpi-icon">✦</span>
           <div className="kpi-label">剩余积分</div>
           <div className="kpi-value">{st.creditsKnown ? fmtCredit(st.creditsTotal) : "-"}</div>
@@ -137,20 +139,20 @@ export default function Overview({ st, logs, refresh, notify, go }) {
                 : `基础 ${fmtCredit(baseSum)} · 平台奖励 ${fmtCredit(benefitSum)}`
               : "点「刷新积分」查询"}
           </div>
-        </div>
-        <div className="kpi">
+        </motion.div>
+        <motion.div className="kpi" variants={fadeUp} whileHover={reduceMotion ? undefined : { y: -3 }}>
           <span className="kpi-icon">✓</span>
           <div className="kpi-label">今日签到</div>
           <div className="kpi-value">{st.checkedInToday || 0}<span className="muted" style={{ fontSize: 14 }}> / {st.enabledCount || 0}</span></div>
           <div className="kpi-hint">{st.autoCheckin ? "自动领取已开启" : "自动领取未开启"}</div>
-        </div>
-        <div className={"kpi" + (st.running ? " accent" : "")}>
+        </motion.div>
+        <motion.div className={"kpi" + (st.running ? " accent" : "")} variants={fadeUp} whileHover={reduceMotion ? undefined : { y: -3 }}>
           <span className="kpi-icon">⌁</span>
           <div className="kpi-label">网关状态</div>
           <div className={"kpi-value small"}>{st.running ? "运行中" : "已停止"}</div>
           <div className="kpi-hint mono">{st.running ? st.baseURL : st.addr || "127.0.0.1:8800"}</div>
-        </div>
-      </div>
+        </motion.div>
+      </motion.div>
 
       <div className="card">
         <div className="toolbar" style={{ marginBottom: 10 }}>
@@ -158,9 +160,9 @@ export default function Overview({ st, logs, refresh, notify, go }) {
           <span className="spacer" />
           <span className="muted" style={{ fontSize: 11 }}>模型按同名合并，置顶账号决定实际调用平台</span>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+        <motion.div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }} variants={staggerContainer} initial="initial" animate="animate">
           {platformStats.map((p) => (
-            <div key={p.platform} className="acct-card" style={{ padding: 12 }}>
+            <motion.div key={p.platform} className="acct-card" style={{ padding: 12 }} variants={fadeUp}>
               <div className="acct-head">
                 <span className="acct-name">{p.label}</span>
                 <span className={"tag " + (p.enabled > 0 ? "blue" : "")}>{p.enabled} 启用</span>
@@ -173,9 +175,9 @@ export default function Overview({ st, logs, refresh, notify, go }) {
                 </div>
                 <div className="acct-used">账号 {p.total} 个</div>
               </div>
-            </div>
+            </motion.div>
           ))}
-        </div>
+        </motion.div>
       </div>
 
       <div className="card">
@@ -229,24 +231,33 @@ export default function Overview({ st, logs, refresh, notify, go }) {
                 <tr><th>时间</th><th>模型</th><th>平台</th><th>账号</th><th>状态</th><th>耗时</th><th>Tokens（输入/输出）</th></tr>
               </thead>
               <tbody>
-                {recent.map((r, i) => (
-                  <tr key={i}>
-                    <td className="mono" style={{ fontSize: 11 }}>{r.at}</td>
-                    <td>
-                      <span title={r.native || r.model}>{r.model}</span>
-                      {r.stream ? <span className="tag" style={{ marginLeft: 6 }}>流式</span> : null}
-                    </td>
-                    <td>{r.platform ? <span className={"tag " + (r.platform === "qoder" ? "green" : r.platform === "trae" ? "yellow" : "")}>{platformLabel(r.platform)}</span> : "-"}</td>
-                    <td className="mono" style={{ fontSize: 11 }}>{r.account || "-"}</td>
-                    <td>
-                      {r.status === 200
-                        ? <span className="tag green">200</span>
-                        : <span className="tag yellow" title={r.error || ""}>{r.status || "失败"}</span>}
-                    </td>
-                    <td>{r.durationMs}ms</td>
-                    <td>{r.totalTokens ? `${r.totalTokens}（${r.promptTokens || 0}/${r.completionTokens || 0}）` : "-"}</td>
-                  </tr>
-                ))}
+                <AnimatePresence initial={false}>
+                  {recent.map((r, i) => (
+                    <motion.tr
+                      key={`${r.at}-${r.model}-${i}`}
+                      layout
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.22 }}
+                    >
+                      <td className="mono" style={{ fontSize: 11 }}>{r.at}</td>
+                      <td>
+                        <span title={r.native || r.model}>{r.model}</span>
+                        {r.stream ? <span className="tag" style={{ marginLeft: 6 }}>流式</span> : null}
+                      </td>
+                      <td>{r.platform ? <span className={"tag " + (r.platform === "qoder" ? "green" : r.platform === "trae" ? "yellow" : "")}>{platformLabel(r.platform)}</span> : "-"}</td>
+                      <td className="mono" style={{ fontSize: 11 }}>{r.account || "-"}</td>
+                      <td>
+                        {r.status === 200
+                          ? <span className="tag green">200</span>
+                          : <span className="tag yellow" title={r.error || ""}>{r.status || "失败"}</span>}
+                      </td>
+                      <td>{r.durationMs}ms</td>
+                      <td>{r.totalTokens ? `${r.totalTokens}（${r.promptTokens || 0}/${r.completionTokens || 0}）` : "-"}</td>
+                    </motion.tr>
+                  ))}
+                </AnimatePresence>
               </tbody>
             </table>
           </div>
@@ -322,7 +333,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
             <div style={{ marginTop: 10 }}><button className="primary" onClick={() => go("import")}>去导入</button></div>
           </div>
         ) : (
-          <div className="acct-grid">
+          <motion.div className="acct-grid" variants={staggerContainer} initial="initial" animate="animate">
             {accounts.map((a) => (
               <AccountPanel
                 key={a.id}
@@ -333,7 +344,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
                 pickBusy={pickBusy === a.id}
               />
             ))}
-          </div>
+          </motion.div>
         )}
       </div>
 
@@ -387,6 +398,7 @@ function fmtCost(v) {
 
 // AccountPanel 用进度条展示单个账号的额度占用：剩余/总量/已用 + 积分构成。
 function AccountPanel({ a, current, reqs, onPick, pickBusy }) {
+  const reduceMotion = useReducedMotion();
   const known = a.credits >= 0;
   const total = a.quotaTotal > 0 ? a.quotaTotal : 0;
   const hasTotal = known && total > 0 && total + 0.001 >= a.credits;
@@ -397,7 +409,12 @@ function AccountPanel({ a, current, reqs, onPick, pickBusy }) {
     : a.coolingSeconds > 0 ? ["yellow", `冷却 ${a.coolingSeconds}s`]
       : !a.enabled ? ["", "停用"] : null;
   return (
-    <div className={"acct-card" + (current ? " current" : "")}>
+    <motion.div
+      className={"acct-card" + (current ? " current" : "")}
+      variants={fadeUp}
+      whileHover={reduceMotion ? undefined : { y: -3 }}
+      transition={{ type: "spring", stiffness: 320, damping: 26 }}
+    >
       <div className="acct-head">
         <span className="acct-name" title={a.userId}>{a.nickname || shortUid(a.userId)}</span>
         <span className={"tag " + (a.platform === "qoder" ? "green" : a.platform === "trae" ? "yellow" : "")}>{a.platform === "qoder" ? (a.region === "intl" ? "Qoder 国际" : "Qoder CN") : a.platform === "trae" ? "Trae CN" : "WorkBuddy"}</span>
@@ -460,6 +477,6 @@ function AccountPanel({ a, current, reqs, onPick, pickBusy }) {
         <span className="spacer" />
         <span>凭据 {(a.accessTTLDays || 0).toFixed(1)}d</span>
       </div>
-    </div>
+    </motion.div>
   );
 }

@@ -455,7 +455,6 @@ input[type="checkbox"] { accent-color: var(--accent); width: 14px; height: 14px;
   border: 1px solid var(--border-strong);
   padding: 12px 18px 12px 22px; border-radius: 14px; max-width: 380px;
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255,255,255,.08);
-  animation: toastIn .35s var(--ease), toastOut .4s ease 3.6s forwards;
   overflow: hidden;
 }
 .toast::before {
@@ -717,9 +716,9 @@ input[type="checkbox"] { accent-color: var(--accent); width: 14px; height: 14px;
   padding: 16px 18px; border-radius: 14px;
   border: 1px solid var(--border);
   background: linear-gradient(160deg, rgba(255,255,255,.05), rgba(255,255,255,.012) 60%), var(--bg-panel);
-  transition: border-color .25s, transform .25s var(--ease), box-shadow .25s;
+  transition: border-color .25s, box-shadow .25s;
 }
-.kpi:hover { border-color: var(--border-strong); transform: translateY(-2px); box-shadow: 0 12px 26px rgba(0,0,0,.32); }
+.kpi:hover { border-color: var(--border-strong); box-shadow: 0 12px 26px rgba(0,0,0,.32); }
 .kpi.accent { border-color: rgba(79,140,255,.35); box-shadow: inset 0 0 70px rgba(79,140,255,.07); }
 .kpi .kpi-icon { position: absolute; right: 14px; top: 12px; font-size: 22px; opacity: .16; }
 .kpi .kpi-label { color: var(--text-dim); font-size: 12px; display: flex; align-items: center; gap: 6px; }
@@ -799,9 +798,9 @@ table.grid tbody tr:hover { background: rgba(255,255,255,.03); }
   border-radius: 14px;
   padding: 14px;
   background: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,.012));
-  transition: border-color .2s var(--ease), transform .2s var(--ease), box-shadow .2s var(--ease);
+  transition: border-color .2s var(--ease), box-shadow .2s var(--ease);
 }
-.acct-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+.acct-card:hover { border-color: var(--border-strong); }
 .acct-card.current {
   border-color: rgba(79,140,255,.5);
   box-shadow: 0 0 0 1px rgba(79,140,255,.16), inset 0 0 46px rgba(79,140,255,.07);

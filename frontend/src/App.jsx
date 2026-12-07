@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Api, onEvent, waitForRuntime, desktopNotify } from "./lib/wails.js";
 import { fmtCredit } from "./lib/format.js";
+import { motion, AnimatePresence, useReducedMotion, pageVariants, pageVariantsReduced, EASE } from "./lib/motion.jsx";
 import { Particles } from "./components/effects.jsx";
 import Overview from "./pages/Overview.jsx";
 import Accounts from "./pages/Accounts.jsx";
@@ -52,6 +53,8 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [fatal, setFatal] = useState("");
   const [gwBusy, setGwBusy] = useState(false);
+  const reduceMotion = useReducedMotion();
+  const pv = reduceMotion ? pageVariantsReduced : pageVariants;
 
   const refresh = useCallback(async () => {
     try {
@@ -190,21 +193,36 @@ export default function App() {
           {!st ? (
             <div className="empty">加载中…</div>
           ) : (
-            <div key={page} className="page-enter">
-              {page === "overview" && <Overview st={st} logs={logList} refresh={refresh} notify={notify} go={setPage} />}
-              {page === "accounts" && <Accounts st={st} refresh={refresh} notify={notify} />}
-              {page === "capture" && <Capture st={st} refresh={refresh} notify={notify} go={setPage} />}
-              {page === "import" && <Import refresh={refresh} notify={notify} go={setPage} />}
-              {page === "gateway" && <Gateway st={st} refresh={refresh} notify={notify} />}
-              {page === "credits" && <Credits st={st} refresh={refresh} notify={notify} />}
-              {page === "settings" && <Settings st={st} refresh={refresh} notify={notify} />}
-              {page === "logs" && <Logs logs={logList} notify={notify} />}
-            </div>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div key={page} variants={pv} initial="initial" animate="animate" exit="exit">
+                {page === "overview" && <Overview st={st} logs={logList} refresh={refresh} notify={notify} go={setPage} />}
+                {page === "accounts" && <Accounts st={st} refresh={refresh} notify={notify} />}
+                {page === "capture" && <Capture st={st} refresh={refresh} notify={notify} go={setPage} />}
+                {page === "import" && <Import refresh={refresh} notify={notify} go={setPage} />}
+                {page === "gateway" && <Gateway st={st} refresh={refresh} notify={notify} />}
+                {page === "credits" && <Credits st={st} refresh={refresh} notify={notify} />}
+                {page === "settings" && <Settings st={st} refresh={refresh} notify={notify} />}
+                {page === "logs" && <Logs logs={logList} notify={notify} />}
+              </motion.div>
+            </AnimatePresence>
           )}
         </div>
       </div>
 
-      {toast && <div className="toast">{toast}</div>}
+      <AnimatePresence>
+        {toast ? (
+          <motion.div
+            key={toast}
+            className="toast"
+            initial={{ opacity: 0, y: 18, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.97 }}
+            transition={{ duration: 0.28, ease: EASE }}
+          >
+            {toast}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

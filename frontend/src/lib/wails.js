@@ -2,6 +2,12 @@
 // 注意：window.go / window.runtime 由 Wails 注入，时机可能晚于模块求值，
 // 因此所有访问都延迟到【调用时】解析，与官方生成的绑定行为一致。
 
+// 浏览器开发预览：`vite dev` 下没有真实 Wails 注入时加载 mock 数据。
+// 构建时 import.meta.env.DEV 为 false，整段会被剔除，不影响正式包。
+if (import.meta.env.DEV && typeof window !== "undefined" && !window.go) {
+  import("./mock.js");
+}
+
 function appObj() {
   const g = window.go;
   if (!g) return null;

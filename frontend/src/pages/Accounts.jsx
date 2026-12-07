@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Api, openExternal } from "../lib/wails.js";
 import { shortId, fmtCredit, maskProxy, copyText } from "../lib/format.js";
+import { motion, AnimatePresence, EASE } from "../lib/motion.jsx";
 import ActionMenu from "../components/ActionMenu.jsx";
 
 const EMPTY_FORM = { nickname: "", userId: "", authorization: "", deviceToken: "", refreshToken: "", domain: "www.workbuddy.cn", proxy: "" };
@@ -463,9 +464,24 @@ export default function Accounts({ st, refresh, notify }) {
           </div>
         )}
       </div>
-      {proxyEdit ? (
-        <div className="modal-mask" onClick={() => setProxyEdit(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <AnimatePresence>
+        {proxyEdit ? (
+          <motion.div
+            className="modal-mask"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => setProxyEdit(null)}
+          >
+            <motion.div
+              className="modal"
+              initial={{ opacity: 0, scale: 0.94, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.28, ease: EASE }}
+              onClick={(e) => e.stopPropagation()}
+            >
             <h3>代理配置 · {proxyEdit.acc.nickname || shortId(proxyEdit.acc.userId)}</h3>
             <div className="field-note" style={{ marginBottom: 10 }}>
               直接粘贴四行即可：<span className="mono">IP / 端口 / 账号 / 密码</span>（换行或空格分隔）；
@@ -505,9 +521,10 @@ export default function Accounts({ st, refresh, notify }) {
                 {proxyEdit.saving ? "保存中…" : "保存"}
               </button>
             </div>
-          </div>
-        </div>
-      ) : null}
+            </motion.div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }
