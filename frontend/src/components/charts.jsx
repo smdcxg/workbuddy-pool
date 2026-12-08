@@ -66,8 +66,10 @@ export function ChartLegend({ items = [] }) {
 const shortDate = (d) => (d || "").slice(5);
 
 // TokensTrend：按天堆叠展示输入/输出 token。
-export function TokensTrend({ data = [], height = 200, reduce = false }) {
+export function TokensTrend({ data = [], height = 200, reduce = false, delay = 0 }) {
   const uid = useId().replace(/:/g, "");
+  const begin = delay * 1000;
+  const anim = { isAnimationActive: !reduce, animationBegin: begin, animationDuration: 900 };
   const rows = data
     .slice()
     .reverse()
@@ -98,7 +100,7 @@ export function TokensTrend({ data = [], height = 200, reduce = false }) {
             stroke={CHART_COLORS.in}
             strokeWidth={1.6}
             fill={`url(#in${uid})`}
-            isAnimationActive={!reduce}
+            {...anim}
           />
           <Area
             type="monotone"
@@ -107,7 +109,7 @@ export function TokensTrend({ data = [], height = 200, reduce = false }) {
             stroke={CHART_COLORS.out}
             strokeWidth={1.6}
             fill={`url(#out${uid})`}
-            isAnimationActive={!reduce}
+            {...anim}
           />
         </AreaChart>
       </ResponsiveContainer>
@@ -161,7 +163,7 @@ export function CostBars({ data = [], height = 200, reduce = false }) {
 }
 
 // Donut：环形占比图，data 形如 [{ name, value, color }]。
-export function Donut({ data = [], height = 180, centerValue, centerLabel, reduce = false, fmt }) {
+export function Donut({ data = [], height = 180, centerValue, centerLabel, reduce = false, fmt, delay = 0 }) {
   const total = data.reduce((s, d) => s + (Number(d.value) || 0), 0);
   if (!data.length || total <= 0) return <div className="chart-empty">暂无数据</div>;
   return (
@@ -177,6 +179,8 @@ export function Donut({ data = [], height = 180, centerValue, centerLabel, reduc
             paddingAngle={2}
             stroke="none"
             isAnimationActive={!reduce}
+            animationBegin={delay * 1000}
+            animationDuration={900}
           >
             {data.map((d, i) => (
               <Cell key={d.name || i} fill={d.color || CHART_COLORS.series[i % CHART_COLORS.series.length]} />
@@ -196,7 +200,7 @@ export function Donut({ data = [], height = 180, centerValue, centerLabel, reduc
 }
 
 // ModelBars：按 token 排序的横向条，data 形如 [{ name, value, color }]。
-export function ModelBars({ data = [], reduce = false }) {
+export function ModelBars({ data = [], reduce = false, delay = 0 }) {
   if (!data.length) return <div className="chart-empty">暂无模型数据</div>;
   const height = Math.max(160, data.length * 34 + 28);
   return (
@@ -207,7 +211,14 @@ export function ModelBars({ data = [], reduce = false }) {
           <XAxis type="number" tickFormatter={fmtTokens} tickLine={false} axisLine={false} />
           <YAxis type="category" dataKey="name" width={150} tickLine={false} axisLine={false} />
           <Tooltip content={<Tip fmt={fmtTokens} />} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
-          <Bar dataKey="value" name="tokens" radius={[0, 3, 3, 0]} isAnimationActive={!reduce}>
+          <Bar
+            dataKey="value"
+            name="tokens"
+            radius={[0, 3, 3, 0]}
+            isAnimationActive={!reduce}
+            animationBegin={delay * 1000}
+            animationDuration={900}
+          >
             {data.map((d, i) => (
               <Cell key={d.name || i} fill={d.color || CHART_COLORS.series[i % CHART_COLORS.series.length]} />
             ))}
@@ -219,7 +230,7 @@ export function ModelBars({ data = [], reduce = false }) {
 }
 
 // RequestsTrend：按天请求数柱状图。
-export function RequestsTrend({ data = [], height = 200, reduce = false }) {
+export function RequestsTrend({ data = [], height = 200, reduce = false, delay = 0 }) {
   const rows = data
     .slice()
     .reverse()
@@ -233,7 +244,14 @@ export function RequestsTrend({ data = [], height = 200, reduce = false }) {
           <XAxis dataKey="date" tickLine={false} axisLine={false} />
           <YAxis tickLine={false} axisLine={false} width={48} />
           <Tooltip content={<Tip fmt={(v) => `${v} 次`} />} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
-          <Bar dataKey="请求" fill={CHART_COLORS.in} radius={[3, 3, 0, 0]} isAnimationActive={!reduce} />
+          <Bar
+            dataKey="请求"
+            fill={CHART_COLORS.in}
+            radius={[3, 3, 0, 0]}
+            isAnimationActive={!reduce}
+            animationBegin={delay * 1000}
+            animationDuration={900}
+          />
         </BarChart>
       </ResponsiveContainer>
     </div>

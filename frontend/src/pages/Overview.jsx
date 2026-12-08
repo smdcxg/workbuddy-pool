@@ -23,8 +23,6 @@ const acctHasUsed = (a) => a.quotaUsed > 0 || a.quotaTotal > 0;
 const acctLeft = (a) => (a.credits > 0 ? a.credits : 0);
 const acctUsed = (a) =>
   a.quotaUsed > 0 ? a.quotaUsed : a.quotaTotal > 0 ? Math.max(0, a.quotaTotal - acctLeft(a)) : 0;
-const acctLeftText = (a) => (acctKnown(a) ? fmtCredit(acctLeft(a)) : "—");
-const acctUsedText = (a) => (acctHasUsed(a) ? fmtCredit(acctUsed(a)) : "—");
 const acctPct = (a) => {
   if (!acctKnown(a) || !acctHasUsed(a)) return 0;
   const total = acctUsed(a) + acctLeft(a);
@@ -54,6 +52,70 @@ function statusTag(r) {
 function checkinTag(a) {
   if (a.invalid) return <span className="tag tag-danger">凭据失效</span>;
   return a.todayCheckedIn ? <span className="tag tag-success">已签到</span> : <span className="tag">未签到</span>;
+}
+
+// 首次出现延迟：到点后才把数值交给补间，之后数值变化不再等待。
+function useReady(delay = 0) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setReady(true), delay * 1000);
+    return () => clearTimeout(t);
+  }, [delay]);
+  return ready;
+}
+
+function AcctRow({ a, delay, switching, onPick }) {
+  const ready = useReady(delay);
+  const known = acctKnown(a) && acctHasUsed(a);
+  const total = acctUsed(a) + acctLeft(a);
+  return (
+    <button
+      type="button"
+      className="acct-row"
+      onClick={() => onPick(a)}
+      disabled={!!switching}
+      title="点击切换为当前账号"
+    >
+      <span className="acct-line">
+        {platTag(a.platform)}
+        <span className="grow truncate">
+          <span className="acct-name truncate">{acctName(a)}</span>
+          <span className="mute" style={{ fontSize: "var(--fs-xs)" }}>
+            {" "}
+            {a.plan || "—"}
+            {a.streakDays ? ` · 连续 ${a.streakDays} 天` : ""}
+          </span>
+        </span>
+        {checkinTag(a)}
+        <span className="acct-mini">
+          已用{" "}
+          <b>
+            <AnimatedNumber
+              value={acctHasUsed(a) ? acctUsed(a) : null}
+              format={fmtCredit}
+              placeholder="—"
+              delay={delay}
+            />
+          </b>
+        </span>
+        <span className="acct-mini">
+          可用{" "}
+          <b>
+            <AnimatedNumber value={acctKnown(a) ? acctLeft(a) : null} format={fmtCredit} placeholder="—" delay={delay} />
+          </b>
+        </span>
+        <span className="acct-switch">{switching === a.id ? "切换中…" : "切换"}</span>
+      </span>
+      <span className="acct-bar-row">
+        <span className="acct-bar">
+          {known ? <i style={{ width: (ready ? acctPct(a) : 0) + "%", background: acctColor(a) }} /> : null}
+        </span>
+        <span className="acct-total">
+          总量 <AnimatedNumber value={known ? total : null} format={fmtCredit} placeholder="—" delay={delay} />
+        </span>
+      </span>
+    </button>
+  );
 }
 
 export default function Overview() {
@@ -231,7 +293,7 @@ export default function Overview() {
         <StaggerItem className="kpi">
           <div className="kpi-label">今日签到</div>
           <div className="kpi-value">
-            <AnimatedNumber value={checked} />
+            <AnimatedNumber value={checked} delay={0.15} />
             <span className="kpi-unit">/ {accounts.length}</span>
           </div>
           <div className="kpi-foot">{invalid ? `${invalid} 个账号凭据失效` : "全部账号状态正常"}</div>
@@ -239,24 +301,25 @@ export default function Overview() {
         <StaggerItem className="kpi">
           <div className="kpi-label">剩余积分</div>
           <div className="kpi-value">
-            <AnimatedNumber value={st?.creditsTotal ?? 0} format={(v) => fmtCredit(v)} />
+            <AnimatedNumber value={st?.creditsTotal ?? 0} format={(v) => fmtCredit(v)} delay={0.23} />
           </div>
           <div className="kpi-foot">{st?.creditsKnown ?? 0} 个账号已查询</div>
         </StaggerItem>
         <StaggerItem className="kpi">
           <div className="kpi-label">今日请求</div>
           <div className="kpi-value">
-            <AnimatedNumber value={today?.requests ?? 0} />
+            <AnimatedNumber value={today?.requests ?? 0} delay={0.31} />
           </div>
           <div className="kpi-foot">累计失败 {st?.requestErrors ?? 0} 次</div>
         </StaggerItem>
         <StaggerItem className="kpi">
           <div className="kpi-label">今日费用</div>
           <div className="kpi-value">
-            <AnimatedNumber value={today?.cost ?? 0} format={(v) => fmtCost(v) || "0"} />
+            <AnimatedNumber value={today?.cost ?? 0} format={(v) => fmtCost(v) || "0"} delay={0.39} />
           </div>
           <div className="kpi-foot">
-            {fmtTokens(today?.totalTokens || 0)} tokens{today?.estimated ? " · ≈ 估算" : ""}
+            <AnimatedNumber value={today?.totalTokens || 0} format={fmtTokens} delay={0.47} /> tokens
+            {today?.estimated ? " · ≈ 估算" : ""}
           </div>
         </StaggerItem>
       </Stagger>
@@ -313,7 +376,19 @@ export default function Overview() {
                         data={acctRing(current)}
                         height={128}
                         reduce={reduce}
-                        centerValue={acctKnown(current) && acctHasUsed(current) ? acctPct(current) + "%" : "—"}
+                        delay={0.2}
+                        centerValue={
+                          acctKnown(current) && acctHasUsed(current) ? (
+                            <AnimatedNumber
+                              value={acctPct(current)}
+                              format={(v) => Math.round(v) + "%"}
+                              placeholder="—"
+                              delay={0.2}
+                            />
+                          ) : (
+                            "—"
+                          )
+                        }
                         centerLabel="可用"
                         fmt={fmtCredit}
                       />
@@ -321,15 +396,36 @@ export default function Overview() {
                     <div className="stat-row">
                       <div className="stat">
                         <span className="stat-label">已用积分</span>
-                        <span className="stat-value">{acctUsedText(current)}</span>
+                        <span className="stat-value">
+                          <AnimatedNumber
+                            value={acctHasUsed(current) ? acctUsed(current) : null}
+                            format={fmtCredit}
+                            placeholder="—"
+                            delay={0.28}
+                          />
+                        </span>
                       </div>
                       <div className="stat">
                         <span className="stat-label">可用积分</span>
-                        <span className="stat-value">{acctLeftText(current)}</span>
+                        <span className="stat-value">
+                          <AnimatedNumber
+                            value={acctKnown(current) ? acctLeft(current) : null}
+                            format={fmtCredit}
+                            placeholder="—"
+                            delay={0.36}
+                          />
+                        </span>
                       </div>
                       <div className="stat">
                         <span className="stat-label">本周期总量</span>
-                        <span className="stat-value">{fmtCredit(acctUsed(current) + acctLeft(current))}</span>
+                        <span className="stat-value">
+                          <AnimatedNumber
+                            value={acctKnown(current) && acctHasUsed(current) ? acctUsed(current) + acctLeft(current) : null}
+                            format={fmtCredit}
+                            placeholder="—"
+                            delay={0.44}
+                          />
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -341,43 +437,14 @@ export default function Overview() {
               )}
 
               <div className="acct-list">
-                {others.map((a) => (
-                  <button
-                    type="button"
-                    className="acct-row"
+                {others.map((a, i) => (
+                  <AcctRow
                     key={a.id}
-                    onClick={() => setActive(a.id, acctName(a))}
-                    disabled={!!switching}
-                    title="点击切换为当前账号"
-                  >
-                    <span className="acct-line">
-                      {platTag(a.platform)}
-                      <span className="grow truncate">
-                        <span className="acct-name truncate">{acctName(a)}</span>
-                        <span className="mute" style={{ fontSize: "var(--fs-xs)" }}>
-                          {" "}
-                          {a.plan || "—"}
-                          {a.streakDays ? ` · 连续 ${a.streakDays} 天` : ""}
-                        </span>
-                      </span>
-                      {checkinTag(a)}
-                      <span className="acct-mini">
-                        已用 <b>{acctUsedText(a)}</b>
-                      </span>
-                      <span className="acct-mini">
-                        可用 <b>{acctLeftText(a)}</b>
-                      </span>
-                      <span className="acct-switch">{switching === a.id ? "切换中…" : "切换"}</span>
-                    </span>
-                    <span className="acct-bar-row">
-                      <span className="acct-bar">
-                        {acctKnown(a) && acctHasUsed(a) ? (
-                          <i style={{ width: acctPct(a) + "%", background: acctColor(a) }} />
-                        ) : null}
-                      </span>
-                      <span className="acct-total">总量 {fmtCredit(acctUsed(a) + acctLeft(a))}</span>
-                    </span>
-                  </button>
+                    a={a}
+                    delay={0.35 + i * 0.09}
+                    switching={switching}
+                    onPick={(p) => setActive(p.id, acctName(p))}
+                  />
                 ))}
               </div>
             </div>
@@ -398,14 +465,29 @@ export default function Overview() {
             data={reqMix.data}
             height={150}
             reduce={reduce}
-            centerValue={recent.length ? `${reqMix.rate}%` : "—"}
+            delay={0.25}
+            centerValue={
+              recent.length ? (
+                <AnimatedNumber value={reqMix.rate} format={(v) => Math.round(v) + "%"} placeholder="—" delay={0.25} />
+              ) : (
+                "—"
+              )
+            }
             centerLabel="成功率"
             fmt={(v) => `${v} 次`}
           />
           <ChartLegend
             items={[
-              { label: "成功", color: CHART_COLORS.ok, value: reqMix.ok },
-              { label: "失败", color: CHART_COLORS.err, value: reqMix.err },
+              {
+                label: "成功",
+                color: CHART_COLORS.ok,
+                value: <AnimatedNumber value={reqMix.ok} delay={0.33} />,
+              },
+              {
+                label: "失败",
+                color: CHART_COLORS.err,
+                value: <AnimatedNumber value={reqMix.err} delay={0.41} />,
+              },
             ]}
           />
           <div className="feed">
@@ -453,11 +535,19 @@ export default function Overview() {
               ))}
             </div>
           </div>
-          <TokensTrend data={usage} height={220} reduce={reduce} />
+          <TokensTrend data={usage} height={220} reduce={reduce} delay={0.3} />
           <ChartLegend
             items={[
-              { label: "输入", color: CHART_COLORS.in, value: fmtTokens(totals.prompt) },
-              { label: "输出", color: CHART_COLORS.out, value: fmtTokens(totals.completion) },
+              {
+                label: "输入",
+                color: CHART_COLORS.in,
+                value: <AnimatedNumber value={totals.prompt} format={fmtTokens} delay={0.38} />,
+              },
+              {
+                label: "输出",
+                color: CHART_COLORS.out,
+                value: <AnimatedNumber value={totals.completion} format={fmtTokens} delay={0.46} />,
+              },
             ]}
           />
         </div>
@@ -473,28 +563,43 @@ export default function Overview() {
             data={tokenMix}
             height={150}
             reduce={reduce}
-            centerValue={fmtTokens(totals.total)}
+            delay={0.32}
+            centerValue={<AnimatedNumber value={totals.total} format={fmtTokens} placeholder="—" delay={0.32} />}
             centerLabel="总 token"
             fmt={fmtTokens}
           />
           <ChartLegend
             items={[
-              { label: "输入", color: CHART_COLORS.in, value: fmtTokens(totals.prompt) },
-              { label: "输出", color: CHART_COLORS.out, value: fmtTokens(totals.completion) },
+              {
+                label: "输入",
+                color: CHART_COLORS.in,
+                value: <AnimatedNumber value={totals.prompt} format={fmtTokens} delay={0.4} />,
+              },
+              {
+                label: "输出",
+                color: CHART_COLORS.out,
+                value: <AnimatedNumber value={totals.completion} format={fmtTokens} delay={0.48} />,
+              },
             ]}
           />
           <div className="stat-row" style={{ marginTop: "var(--sp-3)" }}>
             <div className="stat">
               <span className="stat-label">今日</span>
-              <span className="stat-value">{fmtTokens(today?.totalTokens || 0)}</span>
+              <span className="stat-value">
+                <AnimatedNumber value={today?.totalTokens || 0} format={fmtTokens} delay={0.56} />
+              </span>
             </div>
             <div className="stat">
               <span className="stat-label">平均每次</span>
-              <span className="stat-value">{fmtTokens(avgTokens)}</span>
+              <span className="stat-value">
+                <AnimatedNumber value={avgTokens} format={fmtTokens} delay={0.64} />
+              </span>
             </div>
             <div className="stat">
               <span className="stat-label">请求数</span>
-              <span className="stat-value">{totals.requests}</span>
+              <span className="stat-value">
+                <AnimatedNumber value={totals.requests} delay={0.72} />
+              </span>
             </div>
           </div>
         </div>
@@ -508,7 +613,7 @@ export default function Overview() {
               <div className="card-sub">近 {days} 天 · 按 token 总量</div>
             </div>
           </div>
-          <ModelBars data={modelRows} reduce={reduce} />
+          <ModelBars data={modelRows} reduce={reduce} delay={0.3} />
         </div>
 
         <div className="card">
@@ -518,7 +623,7 @@ export default function Overview() {
               <div className="card-sub">近 {days} 天 · 请求次数</div>
             </div>
           </div>
-          <RequestsTrend data={usage} height={200} reduce={reduce} />
+          <RequestsTrend data={usage} height={200} reduce={reduce} delay={0.36} />
         </div>
 
         <div className="card">
@@ -532,11 +637,18 @@ export default function Overview() {
             data={byPlatform}
             height={180}
             reduce={reduce}
-            centerValue={fmtTokens(totals.total)}
+            delay={0.42}
+            centerValue={<AnimatedNumber value={totals.total} format={fmtTokens} placeholder="—" delay={0.42} />}
             centerLabel="总 token"
             fmt={fmtTokens}
           />
-          <ChartLegend items={byPlatform.map((d) => ({ label: d.name, color: d.color, value: fmtTokens(d.value) }))} />
+          <ChartLegend
+            items={byPlatform.map((d, i) => ({
+              label: d.name,
+              color: d.color,
+              value: <AnimatedNumber value={d.value} format={fmtTokens} delay={0.5 + i * 0.08} />,
+            }))}
+          />
         </div>
       </div>
 
@@ -610,7 +722,9 @@ export default function Overview() {
             <dt>地址</dt>
             <dd className="mono truncate">{st?.baseURL || "—"}</dd>
             <dt>模型</dt>
-            <dd>{st?.modelCount ?? 0} 个</dd>
+            <dd>
+              <AnimatedNumber value={st?.modelCount ?? 0} delay={0.6} /> 个
+            </dd>
             <dt>最近请求</dt>
             <dd>{st?.lastRequestAt ? fmtWhen(st.lastRequestAt) : "—"}</dd>
             <dt>最近错误</dt>
