@@ -8,7 +8,8 @@
 
 .topbar {
   flex: 0 0 var(--topbar-h);
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: var(--sp-4);
   padding: 0 var(--sp-5);
@@ -19,6 +20,8 @@
 }
 
 .brand {
+  justify-self: start;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -42,6 +45,7 @@
 }
 
 .topnav {
+  justify-self: center;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -88,10 +92,11 @@
 }
 
 .top-actions {
-  margin-left: auto;
+  justify-self: end;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+  min-width: 0;
 }
 
 .top-meta {
@@ -171,6 +176,9 @@
   .grid-3,
   .grid-sidebar {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .top-meta {
+    display: none;
   }
 }
 
