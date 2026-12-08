@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"workbuddy-pool/core/qoder"
+	"workbuddy-pool/core/store"
 )
 
 func TestNormalizeModelName(t *testing.T) {
@@ -26,11 +27,13 @@ func TestNormalizeModelName(t *testing.T) {
 }
 
 func TestAliasInModelsAndPinnedResolve(t *testing.T) {
-	qd, err := qoder.NewManager(t.TempDir(), nil)
+	dir := t.TempDir()
+	st := testStore(t, dir)
+	qd, err := qoder.NewManager(dir, nil, st)
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
-	h := NewHub(t.TempDir(), nil, qd, nil, nil)
+	h := NewHub(dir, st, nil, qd, nil, nil)
 	alias := ModelAlias{ID: "my-deepseek", Name: "My DeepSeek", WorkBuddy: "deepseek-v4.1-flash", Qoder: "dfmodel"}
 	if err := h.SetAliases([]ModelAlias{alias}); err != nil {
 		t.Fatalf("SetAliases: %v", err)
@@ -85,11 +88,13 @@ func TestAliasInModelsAndPinnedResolve(t *testing.T) {
 
 // 真实目录里同显示名的模型合并后，置顶不同平台应解析到各自原生 ID。
 func TestMergedNativeResolvesByPinnedPlatform(t *testing.T) {
-	qd, err := qoder.NewManager(t.TempDir(), nil)
+	dir := t.TempDir()
+	st := testStore(t, dir)
+	qd, err := qoder.NewManager(dir, nil, st)
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
-	h := NewHub(t.TempDir(), nil, qd, nil, nil)
+	h := NewHub(dir, st, nil, qd, nil, nil)
 	display := ""
 	for _, v := range h.Models() {
 		if len(v.Platforms) == 2 && v.Platforms[0] == "workbuddy" && v.Platforms[1] == "qoder" {
@@ -133,11 +138,13 @@ func TestModelOptionLabel(t *testing.T) {
 
 // 下拉选项不能依赖本机 ~/.workbuddy 缓存：CI 上没有缓存时只能拿到兜底目录。
 func TestPlatformModelsReturnUsableOptions(t *testing.T) {
-	qd, err := qoder.NewManager(t.TempDir(), nil)
+	dir := t.TempDir()
+	st := testStore(t, dir)
+	qd, err := qoder.NewManager(dir, nil, st)
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
-	h := NewHub(t.TempDir(), nil, qd, nil, nil)
+	h := NewHub(dir, st, nil, qd, nil, nil)
 	for _, platform := range []string{"workbuddy", "qoder"} {
 		opts := h.PlatformModels(platform)
 		if len(opts) == 0 {
@@ -160,11 +167,13 @@ func TestPlatformModelsReturnUsableOptions(t *testing.T) {
 }
 
 func TestSetAliasesDedupesAndTrims(t *testing.T) {
-	qd, err := qoder.NewManager(t.TempDir(), nil)
+	dir := t.TempDir()
+	st := testStore(t, dir)
+	qd, err := qoder.NewManager(dir, nil, st)
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
-	h := NewHub(t.TempDir(), nil, qd, nil, nil)
+	h := NewHub(dir, st, nil, qd, nil, nil)
 	err = h.SetAliases([]ModelAlias{
 		{ID: " A ", WorkBuddy: " m1 "},
 		{ID: "a", WorkBuddy: "m2"},
@@ -236,7 +245,7 @@ func TestLanAuthMiddleware(t *testing.T) {
 
 func TestSetLanAccessPersistsToken(t *testing.T) {
 	dir := t.TempDir()
-	h := NewHub(dir, nil, nil, nil, nil)
+	h := NewHub(dir, testStore(t, dir), nil, nil, nil, nil)
 	tok, err := h.SetLanAccess(true, "")
 	if err != nil {
 		t.Fatalf("SetLanAccess: %v", err)
@@ -248,9 +257,20 @@ func TestSetLanAccessPersistsToken(t *testing.T) {
 	if !on || got != tok {
 		t.Fatalf("LanAccess = %v/%q, want true/%q", on, got, tok)
 	}
-	h2 := NewHub(dir, nil, nil, nil, nil)
+	h2 := NewHub(dir, testStore(t, dir), nil, nil, nil, nil)
 	on2, tok2 := h2.LanAccess()
 	if !on2 || tok2 != tok {
 		t.Fatalf("persisted LanAccess = %v/%q, want true/%q", on2, tok2, tok)
 	}
+}
+
+// testStore 打开测试用状态库，并在用例结束时关闭（Windows 下 TempDir 清理要求句柄已释放）。
+func testStore(t *testing.T, dir string) *store.Store {
+	t.Helper()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st
 }

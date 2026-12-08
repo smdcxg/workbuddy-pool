@@ -1,239 +1,219 @@
-import { useCallback, useEffect, useState } from "react";
-import { Api, onEvent, waitForRuntime, desktopNotify } from "./lib/wails.js";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AppCtx } from "./lib/app-context.js";
+import { AnimatePresence, EASE, motion } from "./lib/motion.jsx";
+import { Api, desktopNotify, onEvent, waitForRuntime } from "./lib/wails.js";
 import { fmtCredit } from "./lib/format.js";
-import { motion, AnimatePresence, EASE } from "./lib/motion.jsx";
-import Overview from "./pages/Overview.jsx";
+import Today from "./pages/Today.jsx";
 import Accounts from "./pages/Accounts.jsx";
-import Import from "./pages/Import.jsx";
-import Capture from "./pages/Capture.jsx";
 import Gateway from "./pages/Gateway.jsx";
-import Credits from "./pages/Credits.jsx";
-import Settings from "./pages/Settings.jsx";
-import Logs from "./pages/Logs.jsx";
+import Usage from "./pages/Usage.jsx";
+import System from "./pages/System.jsx";
 
 const NAV = [
-  {
-    id: "workbench",
-    label: "工作台",
-    items: [{ id: "overview", label: "总览", icon: "◈" }],
-  },
-  {
-    id: "accounts",
-    label: "账号管理",
-    items: [
-      { id: "accounts", label: "号池列表", icon: "◉" },
-      { id: "capture", label: "新机取号", icon: "◎" },
-      { id: "import", label: "导入账号", icon: "⇩" },
-    ],
-  },
-  {
-    id: "service",
-    label: "服务",
-    items: [
-      { id: "gateway", label: "网关与接入", icon: "⌁" },
-      { id: "credits", label: "积分与签到", icon: "✦" },
-    ],
-  },
-  {
-    id: "system",
-    label: "系统",
-    items: [
-      { id: "settings", label: "设置", icon: "⚙" },
-      { id: "logs", label: "运行日志", icon: "≡" },
-    ],
-  },
+  { id: "today", label: "今日" },
+  { id: "accounts", label: "账号" },
+  { id: "gateway", label: "网关" },
+  { id: "usage", label: "用量" },
+  { id: "system", label: "系统" },
 ];
 
+function readPage() {
+  const p = new URLSearchParams(window.location.search).get("page");
+  return NAV.some((n) => n.id === p) ? p : "today";
+}
+
 export default function App() {
-  const [page, setPage] = useState(() => new URLSearchParams(window.location.search).get("page") || "overview");
-  const [openNav, setOpenNav] = useState("");
+  const [page, setPage] = useState(readPage);
   const [st, setSt] = useState(null);
-  const [logList, setLogList] = useState([]);
-  const [toast, setToast] = useState("");
   const [fatal, setFatal] = useState("");
   const [gwBusy, setGwBusy] = useState(false);
+  const [autoBusy, setAutoBusy] = useState(false);
+  const [toasts, setToasts] = useState([]);
+  const [logs, setLogs] = useState([]);
+
+  const go = useCallback((id) => {
+    setPage(id);
+    const url = new URL(window.location.href);
+    url.searchParams.set("page", id);
+    window.history.replaceState({}, "", url);
+  }, []);
+
+  const notify = useCallback((msg, kind = "info") => {
+    const id = Date.now() + Math.random();
+    setToasts((list) => [...list.slice(-3), { id, msg, kind }]);
+    setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), 4000);
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
-      const s = await Api.WorkBuddyStatus();
-      if (s) setSt(s);
+      setSt(await Api.WorkBuddyStatus());
     } catch (e) {
-      /* 运行时未就绪时忽略 */
+      // 绑定尚未就绪时忽略，下一次轮询会补上
     }
   }, []);
 
   useEffect(() => {
+    const offs = [];
+    let timer = 0;
     let cancelled = false;
     (async () => {
-      const ready = await waitForRuntime();
+      const ok = await waitForRuntime();
       if (cancelled) return;
-      if (!ready) {
-        setFatal("Wails 运行时未就绪，请重启应用。若持续出现，请用 wails dev 查看控制台报错。");
+      if (!ok) {
+        setFatal("Wails 运行时未就绪，请重新启动应用");
         return;
       }
-      refresh();
-      Api.Logs().then((l) => { if (!cancelled && Array.isArray(l)) setLogList(l); }).catch(() => {});
+      await refresh();
+      if (cancelled) return;
+      try {
+        setLogs((await Api.Logs()) || []);
+      } catch (e) {
+        // 日志拿不到不影响主流程
+      }
+      offs.push(onEvent("workbuddy", refresh));
+      offs.push(onEvent("log", (entry) => setLogs((list) => [...list.slice(-499), entry])));
+      offs.push(
+        onEvent("notify", (payload) => {
+          const msg = payload?.msg || String(payload || "");
+          const kind = payload?.kind || "info";
+          if (!msg) return;
+          notify(msg, kind);
+          desktopNotify("WorkBuddyPool", msg);
+        })
+      );
+      timer = setInterval(refresh, 15000);
     })();
-    const offs = [
-      onEvent("workbuddy", () => refresh()),
-      onEvent("log", (e) => {
-        if (!e) return;
-        setLogList((prev) => [...prev.slice(-499), e]);
-      }),
-      onEvent("notify", (e) => {
-        if (e && e.message) {
-          const text = `${e.title ? e.title + "：" : ""}${e.message}`;
-          setToast(text);
-          desktopNotify(e.title || "统一号池", e.message);
-        }
-      }),
-    ];
-    const timer = setInterval(refresh, 15000);
     return () => {
       cancelled = true;
-      clearInterval(timer);
       offs.forEach((off) => off && off());
+      clearInterval(timer);
     };
-  }, [refresh]);
+  }, [refresh, notify]);
 
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(""), 4000);
-    return () => clearTimeout(t);
-  }, [toast]);
-
-  const notify = (msg) => setToast(msg);
-
-  // 顶部网关启停：与状态灯联动，操作期间按钮禁用，完成后刷新状态。
-  const toggleGateway = async () => {
-    if (!st || gwBusy) return;
-    const wasRunning = st.running;
+  const toggleGateway = useCallback(async () => {
+    if (gwBusy) return;
+    const running = !!st?.running;
     setGwBusy(true);
     try {
-      if (wasRunning) await Api.StopWorkBuddyBridge();
+      if (running) await Api.StopWorkBuddyBridge();
       else await Api.StartWorkBuddyBridge();
       await refresh();
-      setToast(wasRunning ? "网关已停止" : "网关已启动");
+      notify(running ? "网关已停止" : "网关已启动", "success");
     } catch (e) {
-      setToast("网关操作失败: " + e);
+      notify("网关操作失败：" + (e?.message || e), "error");
     } finally {
       setGwBusy(false);
     }
-  };
+  }, [gwBusy, st?.running, refresh, notify]);
 
-  if (fatal) {
-    return <div className="empty" style={{ marginTop: 80 }}>{fatal}</div>;
-  }
+  const toggleAuto = useCallback(async () => {
+    if (autoBusy || !st) return;
+    const next = !st.autoCheckin;
+    setAutoBusy(true);
+    try {
+      await Api.WorkBuddySetAutoCheckin(next);
+      await refresh();
+      notify(next ? "已开启每日自动领取" : "已关闭每日自动领取", "success");
+    } catch (e) {
+      notify("自动领取切换失败：" + (e?.message || e), "error");
+    } finally {
+      setAutoBusy(false);
+    }
+  }, [autoBusy, st, refresh, notify]);
+
+  const ctx = useMemo(
+    () => ({ st, refresh, go, notify, logs, setLogs }),
+    [st, refresh, go, notify, logs]
+  );
+
+  const running = !!st?.running;
+  const auto = !!st?.autoCheckin;
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand-name">统一号池</span>
-          <span className="brand-sub">WorkBuddy · Qoder · Trae</span>
-        </div>
-        <nav className="topnav">
-          {NAV.map((g) => {
-            const activeGroup = g.items.some((it) => it.id === page);
-            if (g.items.length === 1) {
-              return (
-                <button key={g.id} className={"tnav" + (activeGroup ? " active" : "")} onClick={() => setPage(g.items[0].id)}>
-                  {g.items[0].label}
-                </button>
-              );
-            }
-            return (
-              <div key={g.id} className="tnav-wrap">
-                <button
-                  className={"tnav" + (activeGroup ? " active" : "")}
-                  onClick={() => setOpenNav(openNav === g.id ? "" : g.id)}
-                >
-                  {g.label}<span className="caret">▾</span>
-                </button>
-                {openNav === g.id ? (
-                  <div className="tnav-menu">
-                    {g.items.map((it) => (
-                      <button
-                        key={it.id}
-                        className={"tnav-opt" + (page === it.id ? " active" : "")}
-                        onClick={() => { setPage(it.id); setOpenNav(""); }}
-                      >
-                        <span className="nav-icon">{it.icon}</span>{it.label}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </nav>
-        <div className="top-actions">
-          {st && (
+    <AppCtx.Provider value={ctx}>
+      <div className="app">
+        <header className="topbar">
+          <div className="brand">
+            <span className="brand-mark" />
+            WorkBuddyPool
+            <span className="brand-sub">v{st?.version || "-"}</span>
+          </div>
+          <nav className="topnav">
+            {NAV.map((n) => (
+              <button
+                key={n.id}
+                type="button"
+                className={"tnav" + (page === n.id ? " on" : "")}
+                onClick={() => go(n.id)}
+              >
+                {n.label}
+                {n.id === "accounts" && st ? <span className="tnav-badge">{st.accountCount}</span> : null}
+              </button>
+            ))}
+          </nav>
+          <div className="top-actions">
             <button
-              className={"status-pill gw-toggle " + (st.running ? "live stop" : "start") + (gwBusy ? " busy" : "")}
-              disabled={gwBusy}
+              type="button"
+              className={"pill gw " + (running ? "on" : "off")}
               onClick={toggleGateway}
-              title={(st.running ? "点击停止本地网关 · " : "点击启动本地网关 · ") + (st.addr || "127.0.0.1:8800")}
+              disabled={gwBusy}
+              title="启动 / 停止统一网关"
             >
-              {st.running ? (
-                <>
-                  <span className="pill-shine" aria-hidden="true" />
-                  <span className="pulse-bars" aria-hidden="true"><i /><i /><i /></span>
-                </>
-              ) : (
-                <span className="dot off" />
-              )}
-              <span>{st.running ? "网关运行中" : "网关未启动"}</span>
-              <span className="gw-action">{gwBusy ? "…" : st.running ? "停止" : "启动"}</span>
+              {running ? <span className="pill-shine" aria-hidden="true" /> : null}
+              <span className="pulse-bars" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+              <span>{running ? "网关运行中" : "网关已停止"}</span>
+              <span className="pill-action">{gwBusy ? "…" : running ? "停止" : "启动"}</span>
             </button>
-          )}
-          {st && (
-            <span className={"status-pill" + (st.autoCheckin ? " live" : "")} title={st.autoCheckin ? "每日自动领取已开启" : "每日自动领取未开启"}>
-              <span className={"dot " + (st.autoCheckin ? "on" : "off")} />
-              {st.autoCheckin ? "自动领取开" : "自动领取关"}
+            <button
+              type="button"
+              className={"pill auto " + (auto ? "on" : "off")}
+              onClick={toggleAuto}
+              disabled={autoBusy || !st}
+              title="开关每日自动领取积分"
+            >
+              <span className={"dot " + (auto ? "on" : "off")} />
+              <span>{auto ? "自动领取开" : "自动领取关"}</span>
+            </button>
+            <span className="top-meta">
+              {st ? `${st.enabledCount}/${st.accountCount} 启用 · ${fmtCredit(st.creditsTotal)} 积分` : ""}
             </span>
-          )}
-          {st && (
-            <span className="top-meta" title={`启用 ${st.enabledCount || 0} / 共 ${st.accountCount || 0} 个账号`}>
-              {`${st.enabledCount || 0}/${st.accountCount || 0} 账号`}
-              {st.creditsKnown ? ` · ${fmtCredit(st.creditsTotal)}` : ""}
-            </span>
-          )}
-        </div>
-      </header>
-      {openNav ? <div className="nav-backdrop" onClick={() => setOpenNav("")} /> : null}
+          </div>
+        </header>
 
-      <main className="content">
-          {!st ? (
-            <div className="empty">加载中…</div>
-          ) : (
-            <div key={page}>
-              {page === "overview" && <Overview st={st} logs={logList} refresh={refresh} notify={notify} go={setPage} />}
-              {page === "accounts" && <Accounts st={st} refresh={refresh} notify={notify} />}
-              {page === "capture" && <Capture st={st} refresh={refresh} notify={notify} go={setPage} />}
-              {page === "import" && <Import refresh={refresh} notify={notify} go={setPage} />}
-              {page === "gateway" && <Gateway st={st} refresh={refresh} notify={notify} />}
-              {page === "credits" && <Credits st={st} refresh={refresh} notify={notify} />}
-              {page === "settings" && <Settings st={st} refresh={refresh} notify={notify} />}
-              {page === "logs" && <Logs logs={logList} notify={notify} />}
+        <main className="content">
+          {fatal ? (
+            <div className="page">
+              <div className="notice notice-error">{fatal}</div>
             </div>
-          )}
-      </main>
+          ) : null}
+          {!fatal && page === "today" ? <Today /> : null}
+          {!fatal && page === "accounts" ? <Accounts /> : null}
+          {!fatal && page === "gateway" ? <Gateway /> : null}
+          {!fatal && page === "usage" ? <Usage /> : null}
+          {!fatal && page === "system" ? <System /> : null}
+        </main>
 
-      <AnimatePresence>
-        {toast ? (
-          <motion.div
-            key={toast}
-            className="toast"
-            initial={{ opacity: 0, y: 18, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.97 }}
-            transition={{ duration: 0.28, ease: EASE }}
-          >
-            {toast}
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-    </div>
+        <div className="toast-layer">
+          <AnimatePresence>
+            {toasts.map((t) => (
+              <motion.div
+                key={t.id}
+                className={"toast " + (t.kind || "info")}
+                initial={{ opacity: 0, y: 12, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                transition={{ duration: 0.22, ease: EASE }}
+              >
+                {t.msg}
+              </motion.div>
+            ))}
+          </AnimatePresence>
+        </div>
+      </div>
+    </AppCtx.Provider>
   );
 }

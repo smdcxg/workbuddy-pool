@@ -11,11 +11,18 @@ frontend/vite.config.js.timestamp-*
 *.tmp.*
 
 # ---- runtime data & secrets (never commit) ----
+pool.db
+pool.db-wal
+pool.db-shm
 accounts.json
 qoder-accounts.json
 trae-accounts.json
 hub.json
 settings.json
+usage.json
+ui-settings.json
+*-claims.json
+wb-checkins.json
 secrets.json
 ca/
 *.pem

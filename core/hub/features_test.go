@@ -12,11 +12,13 @@ import (
 )
 
 func TestAliasFixedPlatformRouting(t *testing.T) {
-	qd, err := qoder.NewManager(t.TempDir(), nil)
+	dir := t.TempDir()
+	st := testStore(t, dir)
+	qd, err := qoder.NewManager(dir, nil, st)
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
-	h := NewHub(t.TempDir(), nil, qd, nil, nil)
+	h := NewHub(dir, st, nil, qd, nil, nil)
 	if err := h.SetAliases([]ModelAlias{{ID: "fixed", Platform: "qoder", Qoder: "qmodel", WorkBuddy: "wmodel"}}); err != nil {
 		t.Fatalf("SetAliases: %v", err)
 	}
@@ -44,11 +46,13 @@ func TestAliasFixedPlatformRouting(t *testing.T) {
 }
 
 func TestRequireKeyLoopbackAuth(t *testing.T) {
-	qd, err := qoder.NewManager(t.TempDir(), nil)
+	dir := t.TempDir()
+	st := testStore(t, dir)
+	qd, err := qoder.NewManager(dir, nil, st)
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
-	h := NewHub(t.TempDir(), nil, qd, nil, nil)
+	h := NewHub(dir, st, nil, qd, nil, nil)
 	token, err := h.SetRequireKeyLoopback(true)
 	if err != nil || token == "" {
 		t.Fatalf("SetRequireKeyLoopback: token=%q err=%v", token, err)
@@ -133,12 +137,11 @@ func TestPriceForMatchesCaseInsensitive(t *testing.T) {
 
 func TestUsageStoreAggregatesAndPersists(t *testing.T) {
 	dir := t.TempDir()
-	u := newUsageStore(dir)
+	u := newUsageStore(dir, testStore(t, dir))
 	now := time.Now()
 	u.Add("qoder", "glm-5.4", tokenUsage{Prompt: 10, Completion: 5, Total: 15}, now)
 	u.Add("qoder", "glm-5.4", tokenUsage{Prompt: 20, Completion: 5, Total: 25}, now)
 	u.Add("workbuddy", "glm-5.4", tokenUsage{Prompt: 100, Completion: 50, Total: 150}, now)
-	u.Flush(true)
 
 	v := u.View(map[string]ModelPrice{"glm-5.4": {In: 1, Out: 2}}, 7)
 	if len(v) != 1 {
@@ -156,7 +159,7 @@ func TestUsageStoreAggregatesAndPersists(t *testing.T) {
 	}
 
 	// 重新加载后数据仍在。
-	u2 := newUsageStore(dir)
+	u2 := newUsageStore(dir, testStore(t, dir))
 	v2 := u2.View(nil, 7)
 	if len(v2) != 1 || v2[0].Total != 190 || v2[0].Requests != 3 {
 		t.Fatalf("reload: %+v", v2)
@@ -199,9 +202,8 @@ func TestEstimateTokensFallback(t *testing.T) {
 
 func TestUsageStoreKeepsEstimatedFlag(t *testing.T) {
 	dir := t.TempDir()
-	u := newUsageStore(dir)
+	u := newUsageStore(dir, testStore(t, dir))
 	u.Add("workbuddy", "glm-5.4", tokenUsage{Prompt: 10, Completion: 5, Total: 15, Est: true}, time.Now())
-	u.Flush(true)
 	v := u.View(nil, 7)
 	if len(v) != 1 || !v[0].Estimated || !v[0].Rows[0].Estimated {
 		t.Fatalf("estimated flag not preserved: %+v", v)

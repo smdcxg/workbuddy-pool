@@ -1,459 +1,992 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useApp } from "../lib/app-context.js";
 import { Api, openExternal } from "../lib/wails.js";
-import { shortId, fmtCredit, maskProxy, copyText } from "../lib/format.js";
-import { motion, AnimatePresence, EASE } from "../lib/motion.jsx";
 import ActionMenu from "../components/ActionMenu.jsx";
+import Modal from "../components/Modal.jsx";
+import { copyText, fmtCredit, maskProxy, shortId } from "../lib/format.js";
 
-const EMPTY_FORM = { nickname: "", userId: "", authorization: "", deviceToken: "", refreshToken: "", domain: "www.workbuddy.cn", proxy: "" };
-const EMPTY_QFORM = { email: "", name: "", personalAccessToken: "", jobToken: "", proxy: "", region: "cn" };
-const EMPTY_TFORM = { email: "", name: "", token: "", refreshToken: "", proxy: "" };
+const PLAT_LABEL = { workbuddy: "WorkBuddy", qoder: "Qoder", trae: "Trae CN" };
+const PLATFORMS = ["workbuddy", "qoder", "trae"];
 
-export default function Accounts({ st, refresh, notify }) {
-  const [busy, setBusy] = useState(false);
-  const [showAdd, setShowAdd] = useState(false);
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [qform, setQform] = useState(EMPTY_QFORM);
-  const [tform, setTform] = useState(EMPTY_TFORM);
-  const [addPlatform, setAddPlatform] = useState("workbuddy");
-  const [proxyEdit, setProxyEdit] = useState(null);
-  const [platformFilter, setPlatformFilter] = useState("all");
-  const [qoderBusy, setQoderBusy] = useState(false);
-
-  const accounts = useMemo(() => (Array.isArray(st.accounts) ? st.accounts : []), [st.accounts]);
-  const filtered = useMemo(
-    () => (platformFilter === "all" ? accounts : accounts.filter((a) => (a.platform || "workbuddy") === platformFilter)),
-    [accounts, platformFilter]
+function platTag(platform) {
+  return (
+    <span className={"plat-tag plat-" + platform}>
+      <span className="plat-dot" />
+      {PLAT_LABEL[platform] || platform || "未知"}
+    </span>
   );
-  const wbCount = accounts.filter((a) => (a.platform || "workbuddy") === "workbuddy").length;
-  const qdCount = accounts.filter((a) => a.platform === "qoder").length;
-  const trCount = accounts.filter((a) => a.platform === "trae").length;
-  const activeId = st.activeAccountId || "";
-  const activeAcc = accounts.find((a) => a.id === activeId);
+}
 
-  // 进入号池页先拉一次，避免刚导入后列表还是旧状态。
-  useEffect(() => { refresh(); }, [refresh]);
+function ImportSummary({ res }) {
+  if (!res) return null;
+  const added = res.added || [];
+  const updated = res.updated || [];
+  const notes = res.notes || [];
+  const scanned = res.scanned || [];
+  return (
+    <div className="stack-tight">
+      <div className="notice notice-info">
+        新增 {added.length} 个，更新 {updated.length} 个{scanned.length ? ` · 扫描 ${scanned.length} 个位置` : ""}
+      </div>
+      {[...added, ...updated].map((a) => (
+        <div className="list-row" key={a.id}>
+          {platTag(a.platform)}
+          <div className="grow truncate">{a.nickname || shortId(a.userId || a.id)}</div>
+          <span className="mute mono">{shortId(a.id, 12)}</span>
+        </div>
+      ))}
+      {notes.map((n, i) => (
+        <div className="notice notice-warn" key={i}>
+          {n}
+        </div>
+      ))}
+    </div>
+  );
+}
 
-  const act = async (fn, okMsg) => {
-    setBusy(true);
+function AddAccountModal({ open, onClose }) {
+  const { refresh, notify } = useApp();
+  const [tab, setTab] = useState("local");
+  const [busy, setBusy] = useState("");
+  const [result, setResult] = useState(null);
+  const [err, setErr] = useState("");
+
+  const [pastePlatform, setPastePlatform] = useState("workbuddy");
+  const [pasteText, setPasteText] = useState("");
+
+  const [login, setLogin] = useState(null);
+  const [loginMsg, setLoginMsg] = useState("");
+  const [loginRegion, setLoginRegion] = useState("cn");
+  const pollRef = useRef(0);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  const [form, setForm] = useState({
+    platform: "workbuddy",
+    nickname: "",
+    userId: "",
+    email: "",
+    token: "",
+    deviceToken: "",
+    refreshToken: "",
+    domain: "www.workbuddy.cn",
+    proxy: "",
+    region: "cn",
+  });
+
+  useEffect(() => {
+    if (!open) {
+      setResult(null);
+      setErr("");
+      setBusy("");
+      setLogin(null);
+      setLoginMsg("");
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || !login?.state) return;
+    let alive = true;
+    const tick = async () => {
+      try {
+        const s = await Api.QoderPollDeviceLogin(login.state);
+        if (!alive) return;
+        setLoginMsg(s?.message || "");
+        if (s?.status && s.status !== "pending") {
+          window.clearInterval(pollRef.current);
+          if (s.status === "ok") {
+            await refresh();
+            notify(`授权成功：${s.email || "Qoder 账号"}`, "success");
+            closeRef.current();
+          } else {
+            setErr(s?.message || "授权未完成");
+          }
+        }
+      } catch (e) {
+        if (alive) setErr("轮询授权状态失败：" + (e?.message || e));
+      }
+    };
+    pollRef.current = window.setInterval(tick, 2000);
+    return () => {
+      alive = false;
+      window.clearInterval(pollRef.current);
+    };
+  }, [open, login?.state, refresh, notify]);
+
+  const run = async (key, fn) => {
+    if (busy) return;
+    setBusy(key);
+    setErr("");
     try {
       await fn();
-      if (okMsg) notify(okMsg);
-      await refresh();
     } catch (e) {
-      notify("操作失败: " + e);
+      setErr(e?.message || String(e));
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   };
 
-  const doAdd = () => act(async () => {
-    if (addPlatform === "trae") {
-      if (!tform.token.trim() && !tform.refreshToken.trim()) {
-        throw new Error("Trae 账号需要 Token（Cloud-IDE-JWT）或 refreshToken");
-      }
-      await Api.TraeAddAccount({
-        email: tform.email.trim(),
-        name: tform.name.trim(),
-        token: tform.token.trim(),
-        refresh_token: tform.refreshToken.trim(),
-        proxy: tform.proxy.trim(),
-        region: "cn",
-      });
-      setTform(EMPTY_TFORM);
-      setShowAdd(false);
-      return;
-    }
-    if (addPlatform === "qoder") {
-      if (!qform.email.trim()) throw new Error("Qoder 账号需要邮箱");
-      if (!qform.personalAccessToken.trim() && !qform.jobToken.trim()) {
-        throw new Error("Qoder 账号需要 PAT 或个人会话凭据（jt-/dt-）");
-      }
-      await Api.QoderAddAccount({
-        email: qform.email.trim(),
-        name: qform.name.trim(),
-        region: qform.region || "cn",
-        personal_access_token: qform.personalAccessToken.trim(),
-        job_token: qform.jobToken.trim(),
-        proxy: qform.proxy.trim(),
-      });
-      setQform(EMPTY_QFORM);
-      setShowAdd(false);
-      return;
-    }
-    if (!form.userId.trim() || !form.authorization.trim()) throw new Error("userId 与 authorization 必填");
-    await Api.WorkBuddyAddAccount({
-      nickname: form.nickname.trim(),
-      userId: form.userId.trim(),
-      authorization: form.authorization.trim(),
-      deviceToken: form.deviceToken.trim(),
-      refreshToken: form.refreshToken.trim(),
-      domain: form.domain.trim() || "www.workbuddy.cn",
-      proxy: form.proxy.trim(),
-      enabled: true,
+  const importLocal = (platform, region = "cn") =>
+    run(`local-${platform}${platform === "qoder" ? "-" + region : ""}`, async () => {
+      const res =
+        platform === "workbuddy"
+          ? await Api.WorkBuddyImportLocal()
+          : platform === "qoder"
+          ? await Api.QoderImportLocal(region)
+          : await Api.TraeImportLocal("cn");
+      setResult(res);
+      await refresh();
+      notify(`本机导入完成：新增 ${res?.added?.length || 0} 个`, "success");
     });
-    setForm(EMPTY_FORM);
-    setShowAdd(false);
-  }, "已添加账号");
 
-  // Qoder 浏览器设备授权（国际 / CN 分开）：打开授权页 → 轮询 → 自动入库。
-  const qoderLogin = async (region) => {
-    if (qoderBusy) return;
-    setQoderBusy(true);
-    try {
-      const s = await Api.QoderStartDeviceLogin(region);
-      if (!s || !s.authUrl) throw new Error("未获取到授权地址");
-      openExternal(s.authUrl);
-      notify(`已打开 ${region === "intl" ? "Qoder 国际版" : "Qoder CN"} 授权页，登录并确认后会自动加号`);
-      for (let i = 0; i < 150; i++) {
-        await new Promise((r) => setTimeout(r, 2000));
-        const p = await Api.QoderPollDeviceLogin(s.state);
-        if (p && p.status === "ok") {
-          await refresh();
-          notify("Qoder 授权成功：" + (p.email || "账号已入库"));
+  const importPaste = () =>
+    run("paste", async () => {
+      if (!pasteText.trim()) {
+        setErr("请先粘贴导入码");
+        return;
+      }
+      const res = await Api.PasteImportPlatform(pastePlatform, pasteText);
+      setResult(res);
+      await refresh();
+      notify(`粘贴导入完成：新增 ${res?.added?.length || 0} 个`, "success");
+    });
+
+  const startLogin = () =>
+    run("login", async () => {
+      const res = await Api.QoderStartDeviceLogin(loginRegion);
+      setLogin(res);
+      setLoginMsg("等待浏览器授权");
+    });
+
+  const cancelLogin = async () => {
+    if (login?.state) {
+      try {
+        await Api.QoderCancelDeviceLogin(login.state);
+      } catch (e) {
+        /* 取消失败不需要打断用户 */
+      }
+    }
+    setLogin(null);
+    setLoginMsg("");
+  };
+
+  const addManual = () =>
+    run("manual", async () => {
+      const token = form.token.trim();
+      if (form.platform === "workbuddy") {
+        if (!form.userId.trim() || !token) {
+          setErr("WorkBuddy 账号需要用户 ID 和 Authorization");
           return;
         }
-        if (p && (p.status === "expired" || p.status === "error")) {
-          throw new Error(p.message || "授权失败");
+        await Api.WorkBuddyAddAccount({
+          nickname: form.nickname.trim(),
+          userId: form.userId.trim(),
+          domain: form.domain.trim() || "www.workbuddy.cn",
+          authorization: token,
+          deviceToken: form.deviceToken.trim(),
+          refreshToken: form.refreshToken.trim(),
+          proxy: form.proxy.trim(),
+        });
+      } else if (form.platform === "qoder") {
+        if (!form.email.trim() && !form.userId.trim()) {
+          setErr("Qoder 账号至少需要邮箱或 UID");
+          return;
         }
+        if (!token) {
+          setErr("请填写令牌（pt- / jt- / jrt- 开头）");
+          return;
+        }
+        const acc = {
+          email: form.email.trim(),
+          uid: form.userId.trim(),
+          name: form.nickname.trim(),
+          region: form.region || "cn",
+          proxy: form.proxy.trim(),
+        };
+        if (token.startsWith("pt-")) acc.personal_access_token = token;
+        else if (token.startsWith("jt-") || token.startsWith("dt-")) acc.job_token = token;
+        else if (token.startsWith("jrt-") || token.startsWith("drt-")) acc.refresh_token = token;
+        else {
+          setErr("无法识别令牌类型：需要 pt- / jt- / jrt- 前缀");
+          return;
+        }
+        await Api.QoderAddAccount(acc);
+      } else {
+        const refresh = form.refreshToken.trim() || (token.startsWith("rt-") ? token : "");
+        const access = token.startsWith("rt-") ? "" : token;
+        if (!access && !refresh) {
+          setErr("Trae 账号需要 token 或 refresh token");
+          return;
+        }
+        await Api.TraeAddAccount({
+          email: form.email.trim(),
+          uid: form.userId.trim(),
+          name: form.nickname.trim(),
+          token: access,
+          refresh_token: refresh,
+          proxy: form.proxy.trim(),
+        });
       }
-      await Api.QoderCancelDeviceLogin(s.state);
-      throw new Error("授权超时，请重试");
-    } catch (e) {
-      notify("Qoder 授权失败: " + e);
-    } finally {
-      setQoderBusy(false);
-    }
-  };
-
-  const doTraeLocal = () => act(async () => {
-    const res = await Api.TraeImportLocal("cn");
-    const added = res && res.added ? res.added.length : 0;
-    const updated = res && res.updated ? res.updated.length : 0;
-    const notes = res && res.notes ? res.notes : [];
-    notify(`Trae CN 本机导入：新增 ${added}，更新 ${updated}` + (notes.length ? `；${notes[0]}` : ""));
-  });
-
-  const doQoderLocal = (region) => act(async () => {
-    const res = await Api.QoderImportLocal(region);
-    const added = res && res.added ? res.added.length : 0;
-    const updated = res && res.updated ? res.updated.length : 0;
-    const notes = res && res.notes ? res.notes : [];
-    notify(`${region === "intl" ? "Qoder 国际版" : "Qoder CN"} 本机导入：新增 ${added}，更新 ${updated}` + (notes.length ? `；${notes[0]}` : ""));
-  });
-
-  const toggle = (acc) => act(() => Api.WorkBuddyUpdateAccount(acc.id, { enabled: !acc.enabled }));
-
-  // 固定「当前消耗」的账号；空 id = 恢复自动轮询。
-  const setActive = (id) => act(() => Api.WorkBuddySetActiveAccount(id), id ? "已设为当前消耗账号" : "已恢复自动轮询");
-
-  const openProxy = (acc) => {
-    const raw = acc.proxy || "";
-    const proto = raw.startsWith("socks5h") ? "socks5h" : raw.startsWith("socks5") ? "socks5" : "http";
-    setProxyEdit({ acc, text: acc.proxy || "", proto, preview: "", err: "", saving: false });
-  };
-
-  // 输入变化后 250ms 调后端规范化，实时预览/校验。
-  const peText = proxyEdit ? proxyEdit.text : "";
-  const peProto = proxyEdit ? proxyEdit.proto : "";
-  useEffect(() => {
-    if (!proxyEdit) return;
-    let alive = true;
-    const t = setTimeout(async () => {
-      try {
-        const n = await Api.WorkBuddyNormalizeProxy(peText, peProto);
-        if (alive) setProxyEdit((pe) => (pe ? { ...pe, preview: n, err: "" } : pe));
-      } catch (e) {
-        if (alive) setProxyEdit((pe) => (pe ? { ...pe, preview: "", err: String(e) } : pe));
-      }
-    }, 250);
-    return () => { alive = false; clearTimeout(t); };
-  }, [peText, peProto, proxyEdit !== null]);
-
-  const saveProxyModal = async () => {
-    if (!proxyEdit) return;
-    setProxyEdit((pe) => (pe ? { ...pe, saving: true } : pe));
-    try {
-      const normalized = await Api.WorkBuddyNormalizeProxy(proxyEdit.text, proxyEdit.proto);
-      await Api.WorkBuddyUpdateAccount(proxyEdit.acc.id, { proxy: normalized });
       await refresh();
-      notify(normalized ? "代理已保存" : "已清除代理（直连）");
-      setProxyEdit(null);
-    } catch (e) {
-      setProxyEdit((pe) => (pe ? { ...pe, saving: false, err: String(e) } : pe));
-    }
-  };
-
-  const clearProxy = () => setProxyEdit((pe) => (pe ? { ...pe, text: "" } : pe));
-
-  // 依次尝试所选协议/HTTP/SOCKS5/远程DNS，哪个通用哪个（需保存生效）。
-  const testProxyModal = async () => {
-    if (!proxyEdit) return;
-    const text = proxyEdit.text;
-    const cur = proxyEdit.proto;
-    setProxyEdit((pe) => (pe ? { ...pe, testing: true, testMsg: "", testOK: null } : pe));
-    const tryProto = async (proto) => {
-      const normalized = await Api.WorkBuddyNormalizeProxy(text, proto);
-      if (!normalized) throw new Error("代理内容为空");
-      const r = await Api.WorkBuddyTestProxy(normalized);
-      return { normalized, r };
-    };
-    const order = [];
-    for (const p of [cur, "http", "socks5", "socks5h"]) {
-      if (!order.includes(p)) order.push(p);
-    }
-    const errs = [];
-    try {
-      for (const proto of order) {
-        try {
-          const res = await tryProto(proto);
-          if (res.r.ok) {
-            const switched = proto !== cur;
-            setProxyEdit((pe) => (pe ? {
-              ...pe, proto, preview: res.normalized, testing: false, testOK: true, err: "",
-              testMsg: (switched ? `${cur.toUpperCase()} 不通，` : "") +
-                `${proto.toUpperCase()} 可用（HTTP ${res.r.status} · ${res.r.latencyMs}ms）` +
-                (switched ? "，已自动切换协议，点保存生效" : ""),
-            } : pe));
-            return;
-          }
-          errs.push(`${proto.toUpperCase()}: ${res.r.error || "未知错误"}`);
-        } catch (e) {
-          errs.push(`${proto.toUpperCase()}: ${String(e)}`);
-        }
-      }
-      throw new Error("所有协议都不通 —— " + errs.join("；"));
-    } catch (e) {
-      setProxyEdit((pe) => (pe ? { ...pe, testing: false, testOK: false, testMsg: String(e) } : pe));
-    }
-  };
-
-  // 导出导入码：完整账号 JSON（含凭据与代理），在另一台机器「粘贴导入」即可。
-  const exportAcc = async (acc, includeProxy = true) => {
-    try {
-      const code = await Api.WorkBuddyExportAccount(acc.id, includeProxy);
-      const ok = await copyText(code);
-      notify(ok
-        ? (includeProxy ? "导入码已复制（含账号凭据与代理），到目标机器粘贴导入" : "导入码已复制（含凭据、不含代理），目标机器导入后需重配代理")
-        : "复制失败，请重试");
-    } catch (e) {
-      notify("导出失败: " + e);
-    }
-  };
-
-  const del = (acc) => {
-    if (!window.confirm(`删除账号 ${acc.nickname || acc.userId}？`)) return;
-    act(() => Api.WorkBuddyDeleteAccounts([acc.id]), "已删除账号");
-  };
-
-  const doImportLocal = () => act(async () => {
-    const res = await Api.WorkBuddyImportLocal();
-    const added = (res && res.added) ? res.added.length : 0;
-    const notes = (res && res.notes) ? res.notes : [];
-    notify(`本机导入：${added} 个账号` + (notes.length ? `；${notes.slice(0, 3).join("；")}` : ""));
-  });
-
-  const doRefreshCredits = () => act(async () => {    const res = await Api.WorkBuddyRefreshCredits();
-    const list = Array.isArray(res) ? res : [];
-    const known = list.filter((c) => c.credits >= 0).length;
-    const failed = list.filter((c) => c.credits < 0);
-    const firstErr = failed.length ? (failed[0].error || "未知错误") : "";
-    notify(
-      `积分已刷新：${known}/${list.length} 个账号可读` +
-      (failed.length ? `；${failed.length} 个失败（${firstErr}）` : "")
-    );
-  });
-
-  const inp = { background: "#101116", border: "1px solid #2b2c34", borderRadius: 10, padding: "6px 9px", color: "inherit", width: "100%", fontSize: 12 };
+      notify("账号已添加", "success");
+      onClose();
+    });
 
   return (
-    <div className="dash">
-      <div className="page-head">
-        <h2>号池列表</h2>
-        <span className="page-sub">
-          共 {accounts.length} 个账号（WorkBuddy {wbCount} · Qoder {qdCount} · Trae {trCount}），启用 {st.enabledCount || 0} 个 · 当前消耗：
-          {activeAcc ? (activeAcc.nickname || shortId(activeAcc.userId)) : "自动轮询"}
-        </span>
-      </div>
-
-      <div className="card">
-        <div className="toolbar" style={{ marginBottom: showAdd ? 14 : 0 }}>
-          <ActionMenu
-            label="添加账号"
-            primary
-            disabled={busy}
-            items={[
-              { label: "手动添加账号", hint: "填写凭据", onClick: () => setShowAdd(true) },
-              { sep: true },
-              { label: qoderBusy ? "Qoder 授权中…（国际）" : "Qoder 授权加号（国际）", disabled: qoderBusy, onClick: () => qoderLogin("intl") },
-              { label: qoderBusy ? "Qoder 授权中…（CN）" : "Qoder CN 授权加号", disabled: qoderBusy, onClick: () => qoderLogin("cn") },
-            ]}
-          />
-          <ActionMenu
-            label="本机导入"
-            disabled={busy}
-            items={[
-              { label: "WorkBuddy 本机导入", onClick: doImportLocal },
-              { label: "Qoder 国际本机导入", onClick: () => doQoderLocal("intl") },
-              { label: "Qoder CN 本机导入", onClick: () => doQoderLocal("cn") },
-              { label: "Trae CN 本机导入", onClick: doTraeLocal },
-            ]}
-          />
-          <button disabled={busy} onClick={doRefreshCredits}>刷新积分</button>
-          <ActionMenu
-            label="更多"
-            disabled={busy}
-            items={[
-              activeId ? { label: "恢复自动轮询", onClick: () => setActive("") } : null,
-              { label: "续期全部凭据", onClick: () => act(() => Api.RefreshWorkBuddyToken(), "已刷新号池凭据") },
-              { label: "重新加载号池", onClick: () => act(() => Api.WorkBuddyReloadAccounts(), "已从磁盘重新加载") },
-            ].filter(Boolean)}
-          />
-          <span className="spacer" />
-          <div className="seg">
-            {[["all", "全部", accounts.length], ["workbuddy", "WorkBuddy", wbCount], ["qoder", "Qoder", qdCount], ["trae", "Trae", trCount]].map(([id, label, count]) => (
-              <button key={id} className={platformFilter === id ? "on" : ""} disabled={busy} onClick={() => setPlatformFilter(id)}>
-                {label}<span className="count">{count}</span>
-              </button>
-            ))}
-          </div>
+    <Modal
+      open={open}
+      title="添加账号"
+      size="wide"
+      onClose={onClose}
+      footer={
+        <button className="btn" onClick={onClose}>
+          关闭
+        </button>
+      }
+    >
+      <div className="stack">
+        <div className="seg">
+          {[
+            ["local", "本机导入"],
+            ["paste", "粘贴导入"],
+            ["login", "浏览器授权"],
+            ["manual", "手动添加"],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={"seg-item" + (tab === id ? " on" : "")}
+              onClick={() => {
+                setTab(id);
+                setErr("");
+              }}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
-        {showAdd ? (
-          <div className="muted" style={{ display: "grid", gap: 8, gridTemplateColumns: "1fr 1fr", paddingTop: 6 }}>
-            <div style={{ gridColumn: "1 / span 2", display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ fontSize: 13, fontWeight: 600 }}>添加账号</span>
-              <div className="seg small">
-                {[["workbuddy", "WorkBuddy"], ["qoder", "Qoder"], ["trae", "Trae CN"]].map(([id, label]) => (
-                  <button key={id} type="button" className={addPlatform === id ? "on" : ""} disabled={busy} onClick={() => setAddPlatform(id)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <span className="spacer" />
-              <button type="button" disabled={busy} onClick={() => setShowAdd(false)}>收起</button>
+        {err ? <div className="notice notice-error">{err}</div> : null}
+
+        {tab === "local" ? (
+          <div className="stack">
+            <div className="field-note">从本机已登录的桌面端读取凭据，只读本机文件，不上传任何内容。</div>
+            <div className="wrap">
+              <button className="btn" disabled={!!busy} onClick={() => importLocal("workbuddy")}>
+                {busy === "local-workbuddy" ? "导入中…" : "WorkBuddy 桌面端"}
+              </button>
+              <button className="btn" disabled={!!busy} onClick={() => importLocal("qoder", "cn")}>
+                {busy === "local-qoder-cn" ? "导入中…" : "Qoder IDE（国内）"}
+              </button>
+              <button className="btn" disabled={!!busy} onClick={() => importLocal("qoder", "intl")}>
+                {busy === "local-qoder-intl" ? "导入中…" : "Qoder IDE（国际）"}
+              </button>
+              <button className="btn" disabled={!!busy} onClick={() => importLocal("trae")}>
+                {busy === "local-trae" ? "导入中…" : "Trae CN"}
+              </button>
             </div>
-            {addPlatform === "trae" ? (
-              <>
-                <label>邮箱（可空）<input style={inp} value={tform.email} onChange={(e) => setTform({ ...tform, email: e.target.value })} /></label>
-                <label>昵称（可空）<input style={inp} value={tform.name} onChange={(e) => setTform({ ...tform, name: e.target.value })} /></label>
-                <label style={{ gridColumn: "1 / span 2" }}>Token（Cloud-IDE-JWT 后的 eyJ… 部分）<input style={inp} value={tform.token} onChange={(e) => setTform({ ...tform, token: e.target.value })} /></label>
-                <label style={{ gridColumn: "1 / span 2" }}>refreshToken（可空；有它可自动续期）<input style={inp} value={tform.refreshToken} onChange={(e) => setTform({ ...tform, refreshToken: e.target.value })} /></label>
-                <label style={{ gridColumn: "1 / span 2" }}>代理（可空：ip:port:账号:密码 或 socks5://u:p@h:1080）<input style={inp} value={tform.proxy} onChange={(e) => setTform({ ...tform, proxy: e.target.value })} /></label>
-              </>
-            ) : addPlatform === "qoder" ? (
-              <>
-                <div style={{ gridColumn: "1 / span 2", display: "flex", alignItems: "center", gap: 10 }}>
-                  <span style={{ fontSize: 12 }}>区域</span>
-                  <div className="seg small">
-                    <button type="button" className={(qform.region || "cn") === "cn" ? "on" : ""} disabled={busy} onClick={() => setQform({ ...qform, region: "cn" })}>Qoder CN</button>
-                    <button type="button" className={qform.region === "intl" ? "on" : ""} disabled={busy} onClick={() => setQform({ ...qform, region: "intl" })}>国际</button>
+            <ImportSummary res={result} />
+          </div>
+        ) : null}
+
+        {tab === "paste" ? (
+          <div className="stack">
+            <div className="seg">
+              {PLATFORMS.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  className={"seg-item" + (pastePlatform === p ? " on" : "")}
+                  onClick={() => setPastePlatform(p)}
+                >
+                  {PLAT_LABEL[p]}
+                </button>
+              ))}
+            </div>
+            <div className="field">
+              <div className="field-label">导入码</div>
+              <textarea
+                className="textarea"
+                value={pasteText}
+                placeholder="粘贴账号 JSON、导出码，或「邮箱:pt-…」"
+                onChange={(e) => setPasteText(e.target.value)}
+              />
+              <div className="field-note">导入码只在本机解析，凭据不会离开这台机器。</div>
+            </div>
+            <div>
+              <button className="btn btn-primary" disabled={!!busy} onClick={importPaste}>
+                {busy === "paste" ? "导入中…" : "导入"}
+              </button>
+            </div>
+            <ImportSummary res={result} />
+          </div>
+        ) : null}
+
+        {tab === "login" ? (
+          <div className="stack">
+            <div className="seg">
+              {[
+                ["cn", "Qoder CN"],
+                ["intl", "Qoder 国际"],
+              ].map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={"seg-item" + (loginRegion === id ? " on" : "")}
+                  disabled={!!login}
+                  onClick={() => setLoginRegion(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="field-note">
+              在浏览器里登录 Qoder 并确认授权，账号会自动入池；授权窗口约 5 分钟内有效。
+            </div>
+            {login ? (
+              <div className="stack-tight">
+                <div className="copy-field">
+                  <code title={login.authUrl || login.url}>{login.authUrl || login.url}</code>
+                  <button className="btn btn-sm" onClick={() => openExternal(login.authUrl || login.url)}>
+                    打开浏览器
+                  </button>
+                </div>
+                <div className="loading">
+                  <span className="spinner" />
+                  {loginMsg || "等待浏览器授权"}
+                </div>
+                <div>
+                  <button className="btn btn-ghost btn-sm" onClick={cancelLogin}>
+                    取消授权
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <button className="btn btn-primary" disabled={!!busy} onClick={startLogin}>
+                  {busy === "login" ? "发起中…" : "开始授权"}
+                </button>
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        {tab === "manual" ? (
+          <div className="stack">
+            <div className="seg">
+              {PLATFORMS.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  className={"seg-item" + (form.platform === p ? " on" : "")}
+                  onClick={() => setForm((f) => ({ ...f, platform: p }))}
+                >
+                  {PLAT_LABEL[p]}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-2">
+              <div className="field">
+                <div className="field-label">昵称（可选）</div>
+                <input
+                  className="input"
+                  value={form.nickname}
+                  onChange={(e) => setForm((f) => ({ ...f, nickname: e.target.value }))}
+                />
+              </div>
+              <div className="field">
+                <div className="field-label">{form.platform === "workbuddy" ? "用户 ID" : "UID（可选）"}</div>
+                <input
+                  className="input"
+                  value={form.userId}
+                  onChange={(e) => setForm((f) => ({ ...f, userId: e.target.value }))}
+                />
+              </div>
+              {form.platform === "workbuddy" ? null : (
+                <div className="field">
+                  <div className="field-label">邮箱</div>
+                  <input
+                    className="input"
+                    value={form.email}
+                    onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+                  />
+                </div>
+              )}
+              <div className="field">
+                <div className="field-label">
+                  {form.platform === "workbuddy"
+                    ? "Authorization"
+                    : form.platform === "qoder"
+                    ? "令牌"
+                    : "Token（Cloud-IDE-JWT）"}
+                </div>
+                <input
+                  className="input"
+                  value={form.token}
+                  placeholder={
+                    form.platform === "workbuddy"
+                      ? "Bearer eyJ…"
+                      : form.platform === "qoder"
+                      ? "pt-… / jt-… / jrt-…"
+                      : "eyJ…"
+                  }
+                  onChange={(e) => setForm((f) => ({ ...f, token: e.target.value }))}
+                />
+              </div>
+              {form.platform === "workbuddy" ? (
+                <>
+                  <div className="field">
+                    <div className="field-label">设备令牌 x-device-token（可选）</div>
+                    <input
+                      className="input"
+                      value={form.deviceToken}
+                      onChange={(e) => setForm((f) => ({ ...f, deviceToken: e.target.value }))}
+                    />
+                  </div>
+                  <div className="field">
+                    <div className="field-label">刷新令牌 x-refresh-token（可选）</div>
+                    <input
+                      className="input"
+                      value={form.refreshToken}
+                      onChange={(e) => setForm((f) => ({ ...f, refreshToken: e.target.value }))}
+                    />
+                  </div>
+                  <div className="field">
+                    <div className="field-label">域名</div>
+                    <input
+                      className="input"
+                      value={form.domain}
+                      placeholder="www.workbuddy.cn"
+                      onChange={(e) => setForm((f) => ({ ...f, domain: e.target.value }))}
+                    />
+                  </div>
+                </>
+              ) : null}
+              {form.platform === "qoder" ? (
+                <div className="field">
+                  <div className="field-label">区域</div>
+                  <div className="seg">
+                    {[
+                      ["cn", "Qoder CN"],
+                      ["intl", "国际"],
+                    ].map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={"seg-item" + ((form.region || "cn") === id ? " on" : "")}
+                        onClick={() => setForm((f) => ({ ...f, region: id }))}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
                 </div>
-                <label>邮箱<input style={inp} value={qform.email} onChange={(e) => setQform({ ...qform, email: e.target.value })} /></label>
-                <label>昵称（可空）<input style={inp} value={qform.name} onChange={(e) => setQform({ ...qform, name: e.target.value })} /></label>
-                <label style={{ gridColumn: "1 / span 2" }}>个人访问令牌 PAT（pt-…，推荐）<input style={inp} value={qform.personalAccessToken} onChange={(e) => setQform({ ...qform, personalAccessToken: e.target.value })} /></label>
-                <label style={{ gridColumn: "1 / span 2" }}>或会话凭据 jt-/dt-（可空）<input style={inp} value={qform.jobToken} onChange={(e) => setQform({ ...qform, jobToken: e.target.value })} /></label>
-                <label style={{ gridColumn: "1 / span 2" }}>代理（可空：ip:port:账号:密码 或 socks5://u:p@h:1080）<input style={inp} value={qform.proxy} onChange={(e) => setQform({ ...qform, proxy: e.target.value })} /></label>
-              </>
-            ) : (
-              <>
-                <label>昵称<input style={inp} value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} /></label>
-                <label>用户 ID (x-user-id)<input style={inp} value={form.userId} onChange={(e) => setForm({ ...form, userId: e.target.value })} /></label>
-                <label style={{ gridColumn: "1 / span 2" }}>Authorization (可带或不带 Bearer)<input style={inp} value={form.authorization} onChange={(e) => setForm({ ...form, authorization: e.target.value })} /></label>
-                <label>设备令牌 x-device-token（可空）<input style={inp} value={form.deviceToken} onChange={(e) => setForm({ ...form, deviceToken: e.target.value })} /></label>
-                <label>刷新令牌 x-refresh-token（可空）<input style={inp} value={form.refreshToken} onChange={(e) => setForm({ ...form, refreshToken: e.target.value })} /></label>
-                <label>域名<input style={inp} value={form.domain} onChange={(e) => setForm({ ...form, domain: e.target.value })} /></label>
-                <label>代理（可空：ip:port:账号:密码 或 socks5://u:p@h:1080）<input style={inp} value={form.proxy} onChange={(e) => setForm({ ...form, proxy: e.target.value })} /></label>
-              </>
-            )}
-            <div style={{ gridColumn: "1 / span 2" }}>
-              <button className="primary" disabled={busy} onClick={doAdd}>添加账号</button>
+              ) : null}
+              {form.platform === "trae" ? (
+                <div className="field">
+                  <div className="field-label">refreshToken（可选，有它可自动续期）</div>
+                  <input
+                    className="input"
+                    value={form.refreshToken}
+                    placeholder="rt-…"
+                    onChange={(e) => setForm((f) => ({ ...f, refreshToken: e.target.value }))}
+                  />
+                </div>
+              ) : null}
+              <div className="field">
+                <div className="field-label">代理（可选）</div>
+                <input
+                  className="input"
+                  value={form.proxy}
+                  placeholder="http://host:port 或 socks5://user:pass@host:port"
+                  onChange={(e) => setForm((f) => ({ ...f, proxy: e.target.value }))}
+                />
+              </div>
+            </div>
+            <div>
+              <button className="btn btn-primary" disabled={!!busy} onClick={addManual}>
+                {busy === "manual" ? "添加中…" : "添加"}
+              </button>
             </div>
           </div>
         ) : null}
       </div>
+    </Modal>
+  );
+}
+
+function ProxyModal({ acc, onClose }) {
+  const { refresh, notify } = useApp();
+  const [protocol, setProtocol] = useState("");
+  const [raw, setRaw] = useState("");
+  const [normalized, setNormalized] = useState("");
+  const [probe, setProbe] = useState(null);
+  const [busy, setBusy] = useState("");
+
+  useEffect(() => {
+    if (acc) {
+      setRaw(acc.proxy || "");
+      setNormalized(acc.proxy || "");
+      setProbe(null);
+      setProtocol("");
+    }
+  }, [acc]);
+
+  useEffect(() => {
+    if (!acc) return;
+    const t = window.setTimeout(async () => {
+      try {
+        setNormalized((await Api.WorkBuddyNormalizeProxy(raw, protocol)) || "");
+      } catch (e) {
+        setNormalized("");
+      }
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [acc, raw, protocol]);
+
+  const test = async () => {
+    if (!normalized) return;
+    setBusy("test");
+    setProbe(null);
+    try {
+      setProbe(await Api.WorkBuddyTestProxy(normalized));
+    } catch (e) {
+      setProbe({ ok: false, error: e?.message || String(e) });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const save = async (value) => {
+    setBusy("save");
+    try {
+      await Api.WorkBuddyUpdateAccount(acc.id, { proxy: value });
+      await refresh();
+      notify(value ? "代理已更新" : "代理已清空", "success");
+      onClose();
+    } catch (e) {
+      notify("保存代理失败：" + (e?.message || e), "error");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <Modal
+      open={!!acc}
+      title={"修改代理 · " + (acc?.nickname || shortId(acc?.id))}
+      size="narrow"
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn btn-ghost" onClick={() => save("")} disabled={!!busy}>
+            清空代理
+          </button>
+          <button className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button className="btn btn-primary" onClick={() => save(normalized)} disabled={!!busy || !normalized}>
+            {busy === "save" ? "保存中…" : "保存"}
+          </button>
+        </>
+      }
+    >
+      <div className="stack">
+        <div className="field">
+          <div className="field-label">协议</div>
+          <div className="seg">
+            {[
+              ["", "自动"],
+              ["http", "http"],
+              ["https", "https"],
+              ["socks5", "socks5"],
+            ].map(([id, label]) => (
+              <button
+                key={label}
+                type="button"
+                className={"seg-item" + (protocol === id ? " on" : "")}
+                onClick={() => setProtocol(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="field">
+          <div className="field-label">代理地址</div>
+          <input
+            className="input"
+            value={raw}
+            placeholder="host:port 或 user:pass@host:port"
+            onChange={(e) => setRaw(e.target.value)}
+          />
+          <div className="field-note">实际生效：{normalized || "（直连）"}</div>
+        </div>
+        <div className="row" style={{ gap: "var(--sp-2)", alignItems: "center" }}>
+          <button className="btn btn-sm" onClick={test} disabled={!!busy || !normalized}>
+            {busy === "test" ? "测试中…" : "测试连通性"}
+          </button>
+          {probe ? (
+            probe.ok ? (
+              <span className="tag tag-success">
+                可用 · {probe.protocol} · {probe.status} · {probe.latencyMs}ms
+              </span>
+            ) : (
+              <span className="tag tag-danger">{probe.error || "不可用"}</span>
+            )
+          ) : null}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export default function Accounts() {
+  const { st, refresh, notify } = useApp();
+  const accounts = st?.accounts || [];
+  const [platform, setPlatform] = useState("all");
+  const [status, setStatus] = useState("all");
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState("");
+  const [addOpen, setAddOpen] = useState(false);
+  const [proxyAcc, setProxyAcc] = useState(null);
+  const [delAcc, setDelAcc] = useState(null);
+  const [exportBox, setExportBox] = useState(null);
+
+  const counts = useMemo(() => {
+    const by = { all: accounts.length, workbuddy: 0, qoder: 0, trae: 0 };
+    accounts.forEach((a) => {
+      if (by[a.platform] !== undefined) by[a.platform]++;
+    });
+    return by;
+  }, [accounts]);
+
+  const invalidCount = accounts.filter((a) => a.invalid).length;
+  const checkedCount = accounts.filter((a) => a.todayCheckedIn).length;
+
+  const filtered = useMemo(() => {
+    const kw = q.trim().toLowerCase();
+    return accounts.filter((a) => {
+      if (platform !== "all" && a.platform !== platform) return false;
+      if (status === "enabled" && !a.enabled) return false;
+      if (status === "invalid" && !a.invalid) return false;
+      if (status === "unchecked" && a.todayCheckedIn) return false;
+      if (!kw) return true;
+      return [a.nickname, a.userId, a.id, a.proxy].some((v) => (v || "").toLowerCase().includes(kw));
+    });
+  }, [accounts, platform, status, q]);
+
+  const act = useCallback(
+    async (key, fn) => {
+      if (busy) return;
+      setBusy(key);
+      try {
+        await fn();
+      } catch (e) {
+        notify(e?.message || String(e), "error");
+      } finally {
+        setBusy("");
+      }
+    },
+    [busy, notify]
+  );
+
+  const refreshCredits = () =>
+    act("credits", async () => {
+      await Api.WorkBuddyRefreshCredits();
+      await refresh();
+      notify("积分已刷新", "success");
+    });
+
+  const claimDaily = () =>
+    act("claim", async () => {
+      const res = (await Api.WorkBuddyClaimDaily()) || [];
+      const claimed = res.filter((r) => r.claimed).length;
+      const already = res.filter((r) => r.already).length;
+      const failed = res.filter((r) => r.error).length;
+      await refresh();
+      notify(
+        `领取完成：新领 ${claimed}，今日已领 ${already}${failed ? `，失败 ${failed}` : ""}`,
+        failed ? "error" : "success"
+      );
+    });
+
+  const setActive = (a) =>
+    act("active", async () => {
+      await Api.WorkBuddySetActiveAccount(a.active ? "" : a.id);
+      await refresh();
+      notify(a.active ? "已恢复自动轮询" : `已固定使用 ${a.nickname || shortId(a.id)}`, "success");
+    });
+
+  const toggleEnabled = (a) =>
+    act("toggle", async () => {
+      await Api.WorkBuddyUpdateAccount(a.id, { enabled: !a.enabled });
+      await refresh();
+    });
+
+  const exportCode = (a, includeProxy) =>
+    act("export", async () => {
+      const code = await Api.WorkBuddyExportAccount(a.id, includeProxy);
+      setExportBox({ title: (a.nickname || shortId(a.id)) + (includeProxy ? " · 含代理" : " · 不含代理"), code });
+    });
+
+  const remove = () =>
+    act("delete", async () => {
+      await Api.WorkBuddyDeleteAccounts([delAcc.id]);
+      await refresh();
+      notify(`已删除 ${delAcc.nickname || shortId(delAcc.id)}`, "success");
+      setDelAcc(null);
+    });
+
+  const copyId = async (a) => {
+    const ok = await copyText(a.id);
+    notify(ok ? "账号 ID 已复制" : "复制失败", ok ? "success" : "error");
+  };
+
+  const quotaPct = (a) => {
+    if (!a.quotaTotal || a.credits < 0) return 0;
+    return Math.max(0, Math.min(100, (a.credits / a.quotaTotal) * 100));
+  };
+
+  const creditTitle = (a) =>
+    [
+      a.creditsErr ? "查询失败：" + a.creditsErr : "",
+      a.plan ? "套餐：" + a.plan : "",
+      a.baseCredits > 0 ? "基础 " + fmtCredit(a.baseCredits) : "",
+      a.benefitCredit > 0 ? "平台奖励 " + fmtCredit(a.benefitCredit) : "",
+      a.bonusCredits > 0 ? "赠送 " + fmtCredit(a.bonusCredits) : "",
+      a.addonCredits > 0 ? "加购 " + fmtCredit(a.addonCredits) : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <div className="page-title">账号</div>
+          <div className="page-sub">
+            共 {accounts.length} 个 · 启用 {st?.enabledCount ?? 0} 个 · 失效 {invalidCount} 个 · 今日已签到{" "}
+            {checkedCount} 个
+          </div>
+        </div>
+        <div className="page-actions">
+          <button className="btn btn-primary" onClick={() => setAddOpen(true)}>
+            添加账号
+          </button>
+          <button className="btn" onClick={refreshCredits} disabled={!!busy}>
+            {busy === "credits" ? "刷新中…" : "刷新积分"}
+          </button>
+          <button className="btn" onClick={claimDaily} disabled={!!busy}>
+            {busy === "claim" ? "领取中…" : "一键领取"}
+          </button>
+          <ActionMenu
+            label="更多"
+            disabled={!!busy}
+            items={[
+              {
+                label: "重新加载账号列表",
+                onClick: () =>
+                  act("reload", async () => {
+                    await Api.WorkBuddyReloadAccounts();
+                    await refresh();
+                    notify("账号列表已重新加载", "success");
+                  }),
+              },
+              {
+                label: "刷新签到状态",
+                onClick: () =>
+                  act("checkin", async () => {
+                    await Api.WorkBuddyCheckinStatus();
+                    await refresh();
+                    notify("签到状态已刷新", "success");
+                  }),
+              },
+              {
+                label: "刷新全部令牌",
+                onClick: () =>
+                  act("token", async () => {
+                    await Api.RefreshWorkBuddyToken();
+                    await refresh();
+                    notify("令牌已刷新", "success");
+                  }),
+              },
+            ]}
+          />
+        </div>
+      </div>
 
       <div className="card">
-        {filtered.length === 0 ? (
-          <div className="empty" style={{ padding: 28 }}>
-            {accounts.length === 0
-              ? "号池为空。用上方「添加账号」或「本机导入」，也可到「导入账号」粘贴导入。"
-              : "该平台暂无账号。切换上方平台筛选，或添加对应平台账号。"}
+        <div className="wrap" style={{ alignItems: "center", justifyContent: "space-between" }}>
+          <div className="wrap">
+            <div className="seg">
+              {[["all", `全部 ${counts.all}`], ...PLATFORMS.map((p) => [p, `${PLAT_LABEL[p]} ${counts[p]}`])].map(
+                ([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={"seg-item" + (platform === id ? " on" : "")}
+                    onClick={() => setPlatform(id)}
+                  >
+                    {label}
+                  </button>
+                )
+              )}
+            </div>
+            <div className="seg">
+              {[
+                ["all", "全部"],
+                ["enabled", "启用"],
+                ["invalid", "失效"],
+                ["unchecked", "未签到"],
+              ].map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={"seg-item" + (status === id ? " on" : "")}
+                  onClick={() => setStatus(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="row" style={{ gap: "var(--sp-3)", alignItems: "center" }}>
+            <input
+              className="input"
+              style={{ width: 220 }}
+              placeholder="搜索昵称 / ID / 代理"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+            <span className="mute nowrap">
+              显示 {filtered.length} / {accounts.length}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="card flush">
+        {accounts.length === 0 ? (
+          <div className="empty">
+            <div className="empty-title">号池还是空的</div>
+            <div>可以从本机已登录的桌面端导入，或粘贴导入码</div>
+            <button className="btn btn-primary btn-sm" onClick={() => setAddOpen(true)}>
+              添加账号
+            </button>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="empty">
+            <div className="empty-title">没有匹配的账号</div>
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                setPlatform("all");
+                setStatus("all");
+                setQ("");
+              }}
+            >
+              清除筛选
+            </button>
           </div>
         ) : (
           <div className="table-wrap">
             <table className="grid">
               <thead>
                 <tr>
+                  <th>平台</th>
+                  <th>账号</th>
+                  <th>积分</th>
+                  <th>签到</th>
+                  <th>代理</th>
                   <th>启用</th>
-                  <th style={{ width: "12%" }}>昵称</th>
-                  <th>UID</th>
-                  <th>状态</th>
-                  <th>Access</th>
-                  <th>剩余积分</th>
-                  <th>今日签到</th>
-                  <th style={{ width: "14%" }}>代理 IP</th>
-                  <th style={{ width: 92 }}>操作</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((a) => (
                   <tr key={a.id}>
-                    <td><input type="checkbox" checked={!!a.enabled} disabled={busy} onChange={() => toggle(a)} /></td>
-                    <td title={a.nickname || ""}>
-                      <span className={"tag " + (a.platform === "qoder" ? "green" : a.platform === "trae" ? "yellow" : "")} style={{ marginRight: 6 }}>
-                        {a.platform === "qoder" ? (a.region === "intl" ? "Qoder 国际" : "Qoder CN") : a.platform === "trae" ? "Trae CN" : "WB"}
-                      </span>
-                      <span style={{ display: "inline-block", maxWidth: 100, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", verticalAlign: "middle" }}>
-                        {a.nickname || "-"}
-                      </span>
-                    </td>
-                    <td title={a.userId}>{shortId(a.userId)}</td>
+                    <td>{platTag(a.platform)}</td>
                     <td>
-                      {a.invalid ? <span className="tag yellow">失效</span>
-                        : a.coolingSeconds > 0 ? <span className="tag yellow">冷却 {a.coolingSeconds}s</span>
-                          : !a.enabled ? <span className="tag">停用</span>
-                            : a.active ? <span className="tag blue">当前</span>
-                              : <span className="tag blue">可用</span>}
-                      {(a.platform || "workbuddy") === "workbuddy" && !a.hasDeviceToken ? <span className="tag" title="缺少 x-device-token，聊天可能被拒">无设备令牌</span> : null}
-                    </td>
-                    <td>{(a.accessTTLDays || 0).toFixed(1)}d</td>
-                    <td
-                      title={a.creditsErr ? "查询失败: " + a.creditsErr : [
-                        a.plan ? "套餐: " + a.plan : "",
-                        a.baseCredits > 0 ? "基础 " + fmtCredit(a.baseCredits) : "",
-                        a.benefitCredit > 0 ? "平台奖励 " + fmtCredit(a.benefitCredit) : "",
-                        a.bonusCredits > 0 ? "赠送 " + fmtCredit(a.bonusCredits) : "",
-                        a.addonCredits > 0 ? "加购 " + fmtCredit(a.addonCredits) : "",
-                      ].filter(Boolean).join(" · ")}
-                    >
-                      {a.credits === undefined || a.credits < 0
-                        ? <span className="tag yellow" title={a.creditsErr ? "查询失败：" + a.creditsErr : "尚未查询，点上方「刷新积分」"}>
-                            {a.creditsErr ? "失败" : "-"}
+                      <div className="row" style={{ gap: 6, alignItems: "center" }}>
+                        <span className="truncate" title={a.nickname}>
+                          {a.nickname || shortId(a.userId || a.id)}
+                        </span>
+                        {a.active ? <span className="tag tag-primary">当前</span> : null}
+                        {!a.enabled ? <span className="tag">停用</span> : null}
+                        {a.coolingSeconds > 0 ? (
+                          <span className="tag tag-warning">冷却 {a.coolingSeconds}s</span>
+                        ) : null}
+                        {a.platform === "workbuddy" && !a.hasDeviceToken ? (
+                          <span className="tag tag-warning" title="缺少 x-device-token，聊天可能被拒">
+                            无设备令牌
                           </span>
-                        : <span className={"tag " + (a.credits > 0 ? "blue" : "yellow")}>{fmtCredit(a.credits)}</span>}
+                        ) : null}
+                      </div>
+                      <div className="mute mono" style={{ fontSize: "var(--fs-xs)" }}>
+                        {shortId(a.userId || a.id, 14)}
+                        {a.platform === "qoder" && a.region === "intl" ? " · 国际版" : ""}
+                        {a.plan ? ` · ${a.plan}` : ""}
+                        {a.accessTTLDays ? ` · Access ${a.accessTTLDays.toFixed(1)}d` : ""}
+                      </div>
                     </td>
-                    <td title={a.checkinErr ? "查询失败: " + a.checkinErr : ""}>
-                      {a.checkinErr ? <span className="tag yellow">失败</span>
-                        : a.todayCheckedIn ? <span className="tag blue">已领{a.streakDays > 0 ? ` · ${a.streakDays}天` : ""}</span>
-                          : <span className="tag yellow">未领{a.dailyCredit > 0 ? ` +${a.dailyCredit}` : ""}</span>}
-                    </td>
-                    <td style={{ whiteSpace: "nowrap" }}>
-                      <span className="mono" style={{ fontSize: 12, display: "inline-block", maxWidth: 110, overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "middle" }} title={a.proxy || "直连"}>
-                        {a.proxy ? maskProxy(a.proxy) : "直连"}
-                      </span>
+                    <td style={{ minWidth: 150 }} title={creditTitle(a)}>
+                      <div className="mono">
+                        {fmtCredit(a.credits)}
+                        {a.quotaTotal ? <span className="mute"> / {fmtCredit(a.quotaTotal)}</span> : null}
+                      </div>
+                      {a.credits >= 0 && a.quotaTotal ? (
+                        <div className={"bar" + (quotaPct(a) < 15 ? " danger" : quotaPct(a) < 35 ? " warn" : "")}>
+                          <i style={{ width: quotaPct(a) + "%" }} />
+                        </div>
+                      ) : a.creditsErr ? (
+                        <div className="mute" style={{ fontSize: "var(--fs-xs)" }} title={a.creditsErr}>
+                          {a.creditsErr}
+                        </div>
+                      ) : null}
                     </td>
                     <td>
+                      {a.invalid ? (
+                        <span className="tag tag-danger">凭据失效</span>
+                      ) : a.todayCheckedIn ? (
+                        <span className="tag tag-success">已签到{a.streakDays ? ` · ${a.streakDays} 天` : ""}</span>
+                      ) : (
+                        <span className="tag">未签到</span>
+                      )}
+                      {a.checkinErr ? (
+                        <div className="mute" style={{ fontSize: "var(--fs-xs)" }} title={a.checkinErr}>
+                          签到查询失败
+                        </div>
+                      ) : null}
+                      {a.dailyCredit ? (
+                        <div className="mute" style={{ fontSize: "var(--fs-xs)" }}>
+                          每日 +{a.dailyCredit}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="mono mute nowrap" title={a.proxy || "直连"}>
+                      {maskProxy(a.proxy) || "直连"}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className={"switch" + (a.enabled ? " on" : "")}
+                        aria-label={a.enabled ? "停用账号" : "启用账号"}
+                        onClick={() => toggleEnabled(a)}
+                      />
+                    </td>
+                    <td className="row-actions">
                       <ActionMenu
                         label="操作"
-                        disabled={busy}
                         items={[
-                          { label: "配置代理", hint: a.proxy ? "已配置" : "直连", onClick: () => openProxy(a) },
-                          { label: a.active ? "恢复自动轮询" : "设为当前消耗", disabled: !a.enabled && !a.active, onClick: () => setActive(a.active ? "" : a.id) },
+                          { label: a.active ? "取消固定" : "设为当前", onClick: () => setActive(a) },
                           { sep: true },
-                          { label: "导出导入码", onClick: () => exportAcc(a, true) },
-                          { label: "导出（不含代理）", onClick: () => exportAcc(a, false) },
-                          { label: "删除账号", danger: true, onClick: () => del(a) },
+                          { label: "导出导入码（不含代理）", onClick: () => exportCode(a, false) },
+                          { label: "导出导入码（含代理）", onClick: () => exportCode(a, true) },
+                          { label: "修改代理", onClick: () => setProxyAcc(a) },
+                          { label: "复制账号 ID", onClick: () => copyId(a) },
+                          { sep: true },
+                          { label: "删除", danger: true, onClick: () => setDelAcc(a) },
                         ]}
                       />
                     </td>
@@ -464,67 +997,61 @@ export default function Accounts({ st, refresh, notify }) {
           </div>
         )}
       </div>
-      <AnimatePresence>
-        {proxyEdit ? (
-          <motion.div
-            className="modal-mask"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            onClick={() => setProxyEdit(null)}
-          >
-            <motion.div
-              className="modal"
-              initial={{ opacity: 0, scale: 0.94, y: 14 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 8 }}
-              transition={{ duration: 0.28, ease: EASE }}
-              onClick={(e) => e.stopPropagation()}
+
+      <AddAccountModal open={addOpen} onClose={() => setAddOpen(false)} />
+      <ProxyModal acc={proxyAcc} onClose={() => setProxyAcc(null)} />
+
+      <Modal
+        open={!!delAcc}
+        title="删除账号"
+        size="narrow"
+        onClose={() => setDelAcc(null)}
+        footer={
+          <>
+            <button className="btn" onClick={() => setDelAcc(null)}>
+              取消
+            </button>
+            <button className="btn btn-danger" onClick={remove} disabled={busy === "delete"}>
+              {busy === "delete" ? "删除中…" : "确认删除"}
+            </button>
+          </>
+        }
+      >
+        <div className="stack-tight">
+          <div>
+            确认删除 <b>{delAcc?.nickname || shortId(delAcc?.id)}</b>？
+          </div>
+          <div className="notice notice-warn">账号凭据与它的签到/领取记录会一并删除，无法撤销。</div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={!!exportBox}
+        title={"导入码 · " + (exportBox?.title || "")}
+        size="narrow"
+        onClose={() => setExportBox(null)}
+        footer={
+          <>
+            <button className="btn" onClick={() => setExportBox(null)}>
+              关闭
+            </button>
+            <button
+              className="btn btn-primary"
+              onClick={async () => {
+                const ok = await copyText(exportBox.code);
+                notify(ok ? "导入码已复制" : "复制失败，请手动选择复制", ok ? "success" : "error");
+              }}
             >
-            <h3>代理配置 · {proxyEdit.acc.nickname || shortId(proxyEdit.acc.userId)}</h3>
-            <div className="field-note" style={{ marginBottom: 10 }}>
-              直接粘贴四行即可：<span className="mono">IP / 端口 / 账号 / 密码</span>（换行或空格分隔）；
-              也支持 <span className="mono">ip:port:账号:密码</span> 或 <span className="mono">socks5://账号:密码@IP:端口</span>。
-            </div>
-            <div className="toolbar" style={{ marginBottom: 8 }}>
-              <span className="muted">协议</span>
-              <select value={proxyEdit.proto} onChange={(e) => setProxyEdit((pe) => (pe ? { ...pe, proto: e.target.value } : pe))}>
-                <option value="http">HTTP</option>
-                <option value="socks5">SOCKS5</option>
-                <option value="socks5h">SOCKS5（远程 DNS）</option>
-              </select>
-              <span className="muted" style={{ fontSize: 12 }}>不确定就点「测试代理」自动识别 HTTP / SOCKS5；留空保存 = 直连</span>
-            </div>
-            <textarea
-              value={proxyEdit.text}
-              onChange={(e) => setProxyEdit((pe) => (pe ? { ...pe, text: e.target.value } : pe))}
-              placeholder={"203.0.113.10\n8080\n账号\n密码"}
-              spellCheck={false}
-            />
-            <div className="field-note" style={{ marginTop: 8 }}>
-              预览：<span className="mono">{proxyEdit.preview ? maskProxy(proxyEdit.preview) : (proxyEdit.text.trim() ? "解析中…" : "直连（空）")}</span>
-            </div>
-            {proxyEdit.err ? (
-              <div style={{ color: "#f87171", fontSize: 12, marginTop: 6 }}>解析失败：{proxyEdit.err}</div>
-            ) : null}
-            {proxyEdit.testMsg ? (
-              <div style={{ color: proxyEdit.testOK ? "#4ade80" : "#f87171", fontSize: 12, marginTop: 6 }}>{proxyEdit.testMsg}</div>
-            ) : null}
-            <div className="toolbar" style={{ marginTop: 14, justifyContent: "flex-end" }}>
-              <button disabled={proxyEdit.saving || proxyEdit.testing || !proxyEdit.text.trim()} onClick={testProxyModal}>
-                {proxyEdit.testing ? "测试中…" : "测试代理"}
-              </button>
-              <button disabled={proxyEdit.saving || proxyEdit.testing} onClick={clearProxy}>清除代理</button>
-              <button disabled={proxyEdit.saving || proxyEdit.testing} onClick={() => setProxyEdit(null)}>取消</button>
-              <button className="primary" disabled={!!proxyEdit.err || proxyEdit.saving || proxyEdit.testing} onClick={saveProxyModal}>
-                {proxyEdit.saving ? "保存中…" : "保存"}
-              </button>
-            </div>
-            </motion.div>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+              复制
+            </button>
+          </>
+        }
+      >
+        <div className="stack-tight">
+          <textarea className="textarea mono" readOnly value={exportBox?.code || ""} style={{ minHeight: 220 }} />
+          <div className="field-note">导入码含账号凭据，请只发给你自己的另一台机器。</div>
+        </div>
+      </Modal>
     </div>
   );
 }

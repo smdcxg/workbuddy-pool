@@ -1,292 +1,797 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useApp } from "../lib/app-context.js";
 import { Api } from "../lib/wails.js";
-import { copyText, fmtCtx } from "../lib/format.js";
+import Modal from "../components/Modal.jsx";
+import { copyText, fmtWhen } from "../lib/format.js";
 
-export default function Gateway({ st, refresh, notify }) {
-  const [models, setModels] = useState([]);
-  const [unified, setUnified] = useState([]);
-  const [busy, setBusy] = useState(false);
-  const [showKey, setShowKey] = useState(false);
+const PLAT_LABEL = { workbuddy: "WorkBuddy", qoder: "Qoder", trae: "Trae CN" };
+const PLATFORMS = ["workbuddy", "qoder", "trae"];
+const FW_CMD =
+  'netsh advfirewall firewall add rule name="WorkBuddyPool 8800" dir=in action=allow protocol=TCP localport=8800 profile=private';
 
-  useEffect(() => {
-    let alive = true;
-    Api.WorkBuddyModels()
-      .then((m) => { if (alive && Array.isArray(m)) setModels(m); })
-      .catch(() => {});
-    Api.UnifiedModels()
-      .then((m) => { if (alive && Array.isArray(m)) setUnified(m); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, []);
+const TABS = [
+  ["access", "接入"],
+  ["models", "模型"],
+  ["aliases", "映射"],
+  ["prices", "单价"],
+];
 
-  const base = st.baseURL || "http://127.0.0.1:8800/v1";
-  const lanOn = !!st.lanAccess;
-  const requireKey = !!st.requireKeyLoopback;
-  const lanToken = st.lanToken || "";
-  const lanURLs = Array.isArray(st.lanURLs) ? st.lanURLs : [];
-  const lanBase = lanURLs[0] || "http://192.168.x.x:8800/v1";
-  const keyText = lanToken ? (showKey ? lanToken : `${lanToken.slice(0, 10)}…${lanToken.slice(-6)}`) : "—";
-  const fwCmd = 'netsh advfirewall firewall add rule name="WorkBuddyPool 8800" dir=in action=allow protocol=TCP localport=8800 profile=private';
+function platTag(platform) {
+  return (
+    <span className={"plat-tag plat-" + platform}>
+      <span className="plat-dot" />
+      {PLAT_LABEL[platform] || platform}
+    </span>
+  );
+}
 
-  const act = async (fn, okMsg) => {
-    setBusy(true);
+function CopyField({ value, label, onCopy }) {
+  return (
+    <div className="copy-field">
+      <code title={value}>{value || "—"}</code>
+      <button className="btn btn-sm" onClick={() => onCopy(value, label)} disabled={!value}>
+        复制
+      </button>
+    </div>
+  );
+}
+
+function AccessTab() {
+  const { st, refresh, notify } = useApp();
+  const [busy, setBusy] = useState("");
+
+  const run = async (key, fn) => {
+    if (busy) return;
+    setBusy(key);
     try {
       await fn();
-      if (okMsg) notify(okMsg);
-      await refresh();
     } catch (e) {
-      notify("操作失败: " + e);
+      notify(e?.message || String(e), "error");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const copy = async (text, label) => {
+    const ok = await copyText(text || "");
+    notify(ok ? `${label}已复制` : "复制失败", ok ? "success" : "error");
+  };
+
+  const toggleRun = () =>
+    run("run", async () => {
+      const running = !!st?.running;
+      if (running) await Api.StopWorkBuddyBridge();
+      else await Api.StartWorkBuddyBridge();
+      await refresh();
+      notify(running ? "网关已停止" : "网关已启动", "success");
+    });
+
+  const setLan = (v) =>
+    run("lan", async () => {
+      await Api.WorkBuddySetLanAccess(v);
+      await refresh();
+      notify(v ? "局域网访问已开启" : "局域网访问已关闭", "success");
+    });
+
+  const setLoopback = (v) =>
+    run("loopback", async () => {
+      await Api.WorkBuddySetRequireKeyLoopback(v);
+      await refresh();
+      notify(v ? "本机请求也需要访问 Key" : "本机请求免访问 Key", "success");
+    });
+
+  const regen = () =>
+    run("regen", async () => {
+      await Api.WorkBuddyRegenerateLanKey();
+      await refresh();
+      notify("访问 Key 已重新生成", "success");
+    });
+
+  const base = st?.baseURL || "—";
+  const keyHint = st?.requireKeyLoopback ? st?.lanToken || "<访问 Key>" : "任意值（本机回环免校验）";
+
+  return (
+    <div className="stack">
+      <div className="grid grid-sidebar">
+        <div className="card">
+          <div className="card-head">
+            <div>
+              <div className="card-title">本机接入</div>
+              <div className="card-sub">OpenAI 兼容接口，把客户端的 base_url 指到这里</div>
+            </div>
+          </div>
+          <div className="stack">
+            <div className="field">
+              <div className="field-label">Base URL</div>
+              <CopyField value={st?.baseURL} label="Base URL " onCopy={copy} />
+            </div>
+            <div className="field">
+              <div className="field-label">API Key</div>
+              <div className="snippet">{keyHint}</div>
+            </div>
+            <div className="field">
+              <div className="field-label">curl 示例</div>
+              <div className="snippet">
+                {`curl ${base}/chat/completions \\\n  -H "Content-Type: application/json" \\\n  -H "Authorization: Bearer ${st?.requireKeyLoopback ? "<Key>" : "any"}" \\\n  -d '{"model":"${st?.modelCount ? "deepseek-v4.1-flash" : "model"}","messages":[{"role":"user","content":"hi"}]}'`}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-head">
+            <div>
+              <div className="card-title">网关状态</div>
+              <div className="card-sub">统一入口，聚合三平台模型</div>
+            </div>
+            <button className="btn btn-sm" onClick={toggleRun} disabled={!!busy}>
+              {busy === "run" ? "处理中…" : st?.running ? "停止" : "启动"}
+            </button>
+          </div>
+          <dl className="kv">
+            <dt>状态</dt>
+            <dd>
+              <span className={"dot " + (st?.running ? "on" : "off")} /> {st?.running ? "运行中" : "已停止"}
+            </dd>
+            <dt>监听</dt>
+            <dd className="mono">{st?.addr || "—"}</dd>
+            <dt>模型</dt>
+            <dd>{st?.modelCount ?? 0} 个</dd>
+            <dt>启动时间</dt>
+            <dd>{st?.startedAt ? fmtWhen(st.startedAt) : "—"}</dd>
+            <dt>请求</dt>
+            <dd>
+              {st?.requests ?? 0} 次 · 失败 {st?.requestErrors ?? 0} 次
+            </dd>
+            <dt>最近请求</dt>
+            <dd>{st?.lastRequestAt ? fmtWhen(st.lastRequestAt) : "—"}</dd>
+            <dt>最近错误</dt>
+            <dd className="truncate" title={st?.lastChatError || ""}>
+              {st?.lastChatError || "—"}
+            </dd>
+          </dl>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">局域网访问</div>
+            <div className="card-sub">让同一局域网的其它设备也能用这个网关</div>
+          </div>
+          <button
+            type="button"
+            className={"switch" + (st?.lanAccess ? " on" : "")}
+            aria-label="局域网访问"
+            disabled={!!busy}
+            onClick={() => setLan(!st?.lanAccess)}
+          />
+        </div>
+        <div className="stack">
+          {st?.lanAccess ? (
+            <>
+              <div className="field">
+                <div className="field-label">局域网地址</div>
+                <div className="stack-tight">
+                  {(st.lanURLs || []).map((u) => (
+                    <CopyField key={u} value={u} label="局域网地址 " onCopy={copy} />
+                  ))}
+                  {(st.lanURLs || []).length === 0 ? <div className="mute">未检测到局域网地址</div> : null}
+                </div>
+              </div>
+              <div className="field">
+                <div className="field-label">访问 Key</div>
+                <div className="row" style={{ gap: "var(--sp-2)" }}>
+                  <div className="grow">
+                    <CopyField value={st?.lanToken} label="访问 Key " onCopy={copy} />
+                  </div>
+                  <button className="btn" onClick={regen} disabled={!!busy}>
+                    {busy === "regen" ? "生成中…" : "重新生成"}
+                  </button>
+                </div>
+                <div className="field-note">非本机请求必须带这个 Key；重新生成后旧 Key 立即失效。</div>
+              </div>
+              <div className="field">
+                <div className="field-label">防火墙放行命令</div>
+                <CopyField value={FW_CMD} label="防火墙放行命令 " onCopy={copy} />
+                <div className="field-note">其他设备连不上时，在管理员 PowerShell 运行（仅专用网络）。</div>
+              </div>
+            </>
+          ) : (
+            <div className="notice">当前只监听 127.0.0.1，局域网内其它设备无法访问。</div>
+          )}
+          <div className="list-row" style={{ padding: 0, borderBottom: 0 }}>
+            <div className="grow">
+              <div>本机请求也校验 Key</div>
+              <div className="mute" style={{ fontSize: "var(--fs-xs)" }}>
+                开启后本机回环请求同样需要带访问 Key
+              </div>
+            </div>
+            <button
+              type="button"
+              className={"switch" + (st?.requireKeyLoopback ? " on" : "")}
+              aria-label="本机请求也校验 Key"
+              disabled={!!busy}
+              onClick={() => setLoopback(!st?.requireKeyLoopback)}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ModelsTab() {
+  const [models, setModels] = useState([]);
+  const [native, setNative] = useState({});
+  const [q, setQ] = useState("");
+  const [plat, setPlat] = useState("all");
+  const { notify } = useApp();
+
+  useEffect(() => {
+    Api.UnifiedModels()
+      .then((list) => setModels(list || []))
+      .catch(() => setModels([]));
+    Promise.all(
+      PLATFORMS.map((p) =>
+        Api.PlatformModels(p)
+          .then((list) => [p, list || []])
+          .catch(() => [p, []])
+      )
+    ).then((pairs) => setNative(Object.fromEntries(pairs)));
+  }, []);
+
+  const filtered = useMemo(() => {
+    const kw = q.trim().toLowerCase();
+    return models.filter((m) => {
+      if (plat !== "all" && !(m.platforms || []).includes(plat)) return false;
+      if (!kw) return true;
+      return [m.id, m.name].some((v) => (v || "").toLowerCase().includes(kw));
+    });
+  }, [models, q, plat]);
+
+  const copy = async (id) => {
+    const ok = await copyText(id);
+    notify(ok ? "模型名已复制" : "复制失败", ok ? "success" : "error");
+  };
+
+  const copyAll = async () => {
+    const ok = await copyText(filtered.map((m) => m.id).join("\n"));
+    notify(ok ? "全部模型 ID 已复制" : "复制失败", ok ? "success" : "error");
+  };
+
+  return (
+    <div className="stack">
+    <div className="card flush">
+      <div className="card-head">
+        <div>
+          <div className="card-title">模型目录</div>
+          <div className="card-sub">
+            共 {models.length} 个 · 显示 {filtered.length} 个
+          </div>
+        </div>
+        <div className="row" style={{ gap: "var(--sp-2)" }}>
+          <div className="seg">
+            {[["all", "全部"], ...PLATFORMS.map((p) => [p, PLAT_LABEL[p]])].map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={"seg-item" + (plat === id ? " on" : "")}
+                onClick={() => setPlat(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <input
+            className="input"
+            style={{ width: 200 }}
+            placeholder="搜索模型"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+          <button className="btn" onClick={copyAll} disabled={filtered.length === 0}>
+            复制全部 ID
+          </button>
+        </div>
+      </div>
+      {filtered.length === 0 ? (
+        <div className="empty">
+          <div className="empty-title">没有匹配的模型</div>
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table className="grid">
+            <thead>
+              <tr>
+                <th>模型 ID</th>
+                <th>名称</th>
+                <th>可用平台</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((m) => (
+                <tr key={m.id}>
+                  <td className="mono">{m.id}</td>
+                  <td className="truncate" style={{ maxWidth: 260 }}>
+                    {m.name || "—"}
+                  </td>
+                  <td>
+                    <div className="wrap" style={{ gap: 4 }}>
+                      {(m.platforms || []).map((p) => (
+                        <span key={p}>{platTag(p)}</span>
+                      ))}
+                      {(m.platforms || []).length === 0 ? <span className="mute">—</span> : null}
+                    </div>
+                  </td>
+                  <td className="row-actions">
+                    <button className="btn btn-ghost btn-sm" onClick={() => copy(m.id)}>
+                      复制
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+    <div className="card">
+      <div className="card-head">
+        <div>
+          <div className="card-title">各平台原生模型</div>
+          <div className="card-sub">网关实际调用的模型名，配置映射和排查时用</div>
+        </div>
+      </div>
+      <div className="stack">
+        {PLATFORMS.filter((p) => plat === "all" || plat === p).map((p) => (
+          <div className="field" key={p}>
+            <div className="field-label">
+              {PLAT_LABEL[p]}（{(native[p] || []).length}）
+            </div>
+            <div className="snippet">
+              {(native[p] || []).map((m) => m.value || m.label).join("\n") || "—"}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+    </div>
+  );
+}
+
+function AliasModal({ open, value, options, onClose, onSave, busy }) {
+  const [form, setForm] = useState(value);
+  useEffect(() => setForm(value), [value]);
+  if (!form) return null;
+
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+
+  const field = (key, platform) => (
+    <div className="field">
+      <div className="field-label">{PLAT_LABEL[platform]} 原生模型</div>
+      <select className="select" value={form[key] || ""} onChange={(e) => set(key, e.target.value)}>
+        <option value="">（不映射）</option>
+        {(options[platform] || []).map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+
+  return (
+    <Modal
+      open={open}
+      title={form.__isNew ? "新增映射" : "编辑映射 · " + form.id}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button className="btn btn-primary" onClick={() => onSave(form)} disabled={busy || !form.id.trim()}>
+            {busy ? "保存中…" : "保存"}
+          </button>
+        </>
+      }
+    >
+      <div className="stack">
+        <div className="grid grid-2">
+          <div className="field">
+            <div className="field-label">客户端模型名</div>
+            <input
+              className="input mono"
+              value={form.id}
+              placeholder="deepseek-v4"
+              onChange={(e) => set("id", e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <div className="field-label">显示名（可选）</div>
+            <input className="input" value={form.name || ""} onChange={(e) => set("name", e.target.value)} />
+          </div>
+        </div>
+        <div className="field">
+          <div className="field-label">固定平台</div>
+          <select className="select" value={form.platform || ""} onChange={(e) => set("platform", e.target.value)}>
+            <option value="">跟随当前账号</option>
+            {PLATFORMS.map((p) => (
+              <option key={p} value={p}>
+                {PLAT_LABEL[p]}
+              </option>
+            ))}
+          </select>
+          <div className="field-note">留空时按账号所属平台选择对应映射；指定后固定走该平台。</div>
+        </div>
+        <div className="grid grid-3">
+          {field("workbuddy", "workbuddy")}
+          {field("qoder", "qoder")}
+          {field("trae", "trae")}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function AliasesTab() {
+  const { refresh, notify } = useApp();
+  const [list, setList] = useState([]);
+  const [options, setOptions] = useState({});
+  const [editing, setEditing] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [aliases, wb, qd, tr] = await Promise.all([
+        Api.GetModelAliases(),
+        Api.PlatformModels("workbuddy"),
+        Api.PlatformModels("qoder"),
+        Api.PlatformModels("trae"),
+      ]);
+      setList(aliases || []);
+      setOptions({ workbuddy: wb || [], qoder: qd || [], trae: tr || [] });
+    } catch (e) {
+      notify("读取映射失败：" + (e?.message || e), "error");
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const save = async (form) => {
+    setBusy(true);
+    try {
+      const next = list.slice();
+      const clean = {
+        id: form.id.trim(),
+        name: form.name || "",
+        workbuddy: form.workbuddy || "",
+        qoder: form.qoder || "",
+        trae: form.trae || "",
+        platform: form.platform || "",
+      };
+      const idx = next.findIndex((a) => a.id === form.__origId);
+      if (idx >= 0) next[idx] = clean;
+      else next.push(clean);
+      await Api.SetModelAliases(next);
+      await refresh();
+      await load();
+      notify("映射已保存", "success");
+      setEditing(null);
+    } catch (e) {
+      notify("保存映射失败：" + (e?.message || e), "error");
     } finally {
       setBusy(false);
     }
   };
 
-  const copy = async (text, label) => {
-    const ok = await copyText(text);
-    notify(ok ? `已复制 ${label}` : text);
+  const remove = async (id) => {
+    setBusy(true);
+    try {
+      await Api.SetModelAliases(list.filter((a) => a.id !== id));
+      await refresh();
+      await load();
+      notify("映射已删除", "success");
+    } catch (e) {
+      notify("删除映射失败：" + (e?.message || e), "error");
+    } finally {
+      setBusy(false);
+    }
   };
-
-  const toggleLan = async () => {
-    if (!lanOn && !window.confirm("开启后，同一局域网内持有访问 Key 的设备都能使用这个号池。确定开启？")) return;
-    await act(
-      () => Api.WorkBuddySetLanAccess(!lanOn),
-      lanOn ? "已关闭局域网访问，仅监听 127.0.0.1" : "已开启局域网访问，访问 Key 见下方"
-    );
-  };
-
-  const toggleRequireKey = async () => {
-    if (!requireKey && !window.confirm("开启后本机客户端也必须带访问 Key，未配置 Key 的客户端会返回 401。确定开启？")) return;
-    await act(
-      () => Api.WorkBuddySetRequireKeyLoopback(!requireKey),
-      requireKey ? "已关闭本机 Key 校验，127.0.0.1 恢复免 Key" : "已开启本机 Key 校验，请在各客户端配置访问 Key"
-    );
-  };
-
-  const regenLan = async () => {
-    if (!window.confirm("重新生成后旧访问 Key 立即失效，已连接的局域网客户端会断开。继续？")) return;
-    await act(() => Api.WorkBuddyRegenerateLanKey(), "局域网访问 Key 已重新生成");
-  };
-
-  const curl = `curl ${base}/chat/completions \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"glm-5.4","stream":true,"messages":[{"role":"user","content":"你好"}]}'`;
-
-  const lanCurl = [
-    `curl ${lanBase}/chat/completions`,
-    `  -H "Authorization: Bearer <访问 Key>"`,
-    `  -H "Content-Type: application/json"`,
-    `  -d '{"model":"glm-5.4","stream":true,"messages":[{"role":"user","content":"你好"}]}'`,
-  ].join(" " + String.fromCharCode(92) + "\n");
 
   return (
-    <div className="dash">
+    <div className="card flush">
+      <div className="card-head">
+        <div>
+          <div className="card-title">模型映射</div>
+          <div className="card-sub">把客户端请求的模型名映射到各平台原生模型</div>
+        </div>
+        <button
+          className="btn btn-primary btn-sm"
+          onClick={() =>
+            setEditing({
+              __isNew: true,
+              __origId: "",
+              id: "",
+              name: "",
+              workbuddy: "",
+              qoder: "",
+              trae: "",
+              platform: "",
+            })
+          }
+        >
+          新增映射
+        </button>
+      </div>
+      {list.length === 0 ? (
+        <div className="empty">
+          <div className="empty-title">还没有自定义映射</div>
+          <div>不配置也能用：直接请求模型目录里的模型名即可</div>
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table className="grid">
+            <thead>
+              <tr>
+                <th>客户端模型名</th>
+                <th>显示名</th>
+                <th>固定平台</th>
+                <th>WorkBuddy</th>
+                <th>Qoder</th>
+                <th>Trae CN</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((a) => (
+                <tr key={a.id}>
+                  <td className="mono">{a.id}</td>
+                  <td className="truncate" style={{ maxWidth: 180 }}>
+                    {a.name || "—"}
+                  </td>
+                  <td>{a.platform ? platTag(a.platform) : <span className="mute">跟随账号</span>}</td>
+                  <td className="mono mute truncate" style={{ maxWidth: 160 }} title={a.workbuddy}>
+                    {a.workbuddy || "—"}
+                  </td>
+                  <td className="mono mute truncate" style={{ maxWidth: 160 }} title={a.qoder}>
+                    {a.qoder || "—"}
+                  </td>
+                  <td className="mono mute truncate" style={{ maxWidth: 160 }} title={a.trae}>
+                    {a.trae || "—"}
+                  </td>
+                  <td className="row-actions">
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setEditing({ ...a, __isNew: false, __origId: a.id })}
+                    >
+                      编辑
+                    </button>
+                    <button className="btn btn-ghost btn-sm" onClick={() => remove(a.id)} disabled={busy}>
+                      删除
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <AliasModal
+        open={!!editing}
+        value={editing}
+        options={options}
+        busy={busy}
+        onClose={() => setEditing(null)}
+        onSave={save}
+      />
+    </div>
+  );
+}
+
+function PricesTab() {
+  const { refresh, notify } = useApp();
+  const [rows, setRows] = useState([]);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [suggest, setSuggest] = useState([]);
+
+  const load = useCallback(async () => {
+    try {
+      const [prices, models, aliases] = await Promise.all([
+        Api.WorkBuddyModelPrices(),
+        Api.UnifiedModels(),
+        Api.GetModelAliases(),
+      ]);
+      const list = Object.entries(prices || {}).map(([model, p]) => ({ model, in: p.in, out: p.out }));
+      list.sort((a, b) => a.model.localeCompare(b.model));
+      setRows(list);
+      setDirty(false);
+      const names = new Set(list.map((r) => r.model));
+      const extra = [...(models || []).map((m) => m.id), ...(aliases || []).map((a) => a.id)].filter(
+        (n) => n && !names.has(n)
+      );
+      setSuggest(Array.from(new Set(extra)));
+    } catch (e) {
+      notify("读取单价失败：" + (e?.message || e), "error");
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const update = (i, patch) => {
+    setRows((list) => list.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
+    setDirty(true);
+  };
+
+  const addRow = () => {
+    setRows((list) => [...list, { model: "", in: 0, out: 0 }]);
+    setDirty(true);
+  };
+
+  const removeRow = (i) => {
+    setRows((list) => list.filter((_, idx) => idx !== i));
+    setDirty(true);
+  };
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      const map = {};
+      rows.forEach((r) => {
+        const model = (r.model || "").trim();
+        if (!model) return;
+        map[model] = { in: Number(r.in) || 0, out: Number(r.out) || 0 };
+      });
+      await Api.WorkBuddySetModelPrices(map);
+      await refresh();
+      await load();
+      notify("单价已保存", "success");
+    } catch (e) {
+      notify("保存单价失败：" + (e?.message || e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card flush">
+      <div className="card-head">
+        <div>
+          <div className="card-title">模型单价</div>
+          <div className="card-sub">每百万 token，币种自行统一；用于用量页的费用估算</div>
+        </div>
+        <div className="row" style={{ gap: "var(--sp-2)" }}>
+          <button className="btn btn-sm" onClick={addRow}>
+            添加一行
+          </button>
+          <button className="btn btn-primary btn-sm" onClick={save} disabled={busy || !dirty}>
+            {busy ? "保存中…" : "保存"}
+          </button>
+        </div>
+      </div>
+      {rows.length === 0 ? (
+        <div className="empty">
+          <div className="empty-title">还没有配置单价</div>
+          <div>不填也能统计 token，只是没有费用估算</div>
+          <button className="btn btn-sm" onClick={addRow}>
+            添加一行
+          </button>
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table className="grid">
+            <thead>
+              <tr>
+                <th>模型</th>
+                <th className="num">输入单价</th>
+                <th className="num">输出单价</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i}>
+                  <td>
+                    <input
+                      className="input mono"
+                      list="price-models"
+                      value={r.model}
+                      placeholder="模型名"
+                      onChange={(e) => update(i, { model: e.target.value })}
+                    />
+                  </td>
+                  <td className="num">
+                    <input
+                      className="input num"
+                      style={{ width: 110, textAlign: "right" }}
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={r.in}
+                      onChange={(e) => update(i, { in: e.target.value })}
+                    />
+                  </td>
+                  <td className="num">
+                    <input
+                      className="input num"
+                      style={{ width: 110, textAlign: "right" }}
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={r.out}
+                      onChange={(e) => update(i, { out: e.target.value })}
+                    />
+                  </td>
+                  <td className="row-actions">
+                    <button className="btn btn-ghost btn-sm" onClick={() => removeRow(i)}>
+                      删除
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <datalist id="price-models">
+        {suggest.map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+    </div>
+  );
+}
+
+export default function Gateway() {
+  const { st } = useApp();
+  const [tab, setTabState] = useState(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    return TABS.some(([id]) => id === t) ? t : "access";
+  });
+
+  const setTab = (id) => {
+    setTabState(id);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", id);
+    window.history.replaceState({}, "", url);
+  };
+
+  return (
+    <div className="page">
       <div className="page-head">
-        <h2>网关与接入</h2>
-        <span className="page-sub">统一 OpenAI 兼容网关：WorkBuddy + Qoder + Trae 账号池共用，同名模型自动合并</span>
-        <span className="spacer" />
-        {st.running ? (
-          <button disabled={busy} onClick={() => act(() => Api.StopWorkBuddyBridge(), "网关已停止")}>停止网关</button>
-        ) : (
-          <button className="primary glow" disabled={busy} onClick={() => act(() => Api.StartWorkBuddyBridge(), "网关已启动")}>启动网关</button>
-        )}
-      </div>
-
-      <div className="grid-2">
-        <div className="card">
-          <h3>运行状态</h3>
-          <div className="stat-line" style={{ marginBottom: 14 }}>
-            <div>
-              <div className="stat-num" style={{ fontSize: 18 }}>{st.running ? "运行中" : "已停止"}</div>
-              <span className="muted">状态</span>
-            </div>
-            <div>
-              <div className="stat-num" style={{ fontSize: 18 }}>{st.requests || 0}</div>
-              <span className="muted">已代理请求</span>
-            </div>
-            <div>
-              <div className="stat-num" style={{ fontSize: 18 }}>{unified.length || models.length}</div>
-              <span className="muted">可用模型</span>
-            </div>
+        <div>
+          <div className="page-title">网关</div>
+          <div className="page-sub">
+            {st?.running ? "运行中" : "已停止"} · {st?.baseURL || "—"} · {st?.modelCount ?? 0} 个模型
           </div>
-          <div className="kv">
-            <span className="k">监听地址</span><span className="v mono">{st.addr || "127.0.0.1:8800"}{lanOn ? "（所有网卡）" : ""}</span>
-            <span className="k">Base URL</span><span className="v mono">{base}</span>
-            <span className="k">上游</span><span className="v mono">WorkBuddy / Qoder / Trae 内网网关（按置顶账号平台自动路由）</span>
-            <span className="k">API Key</span><span className="v mono">{requireKey ? "本机与局域网请求都要填访问 Key" : lanOn ? "局域网请求填访问 Key；本机任意" : "本机任意（局域网未开启）"}</span>
-          </div>
-          <div className="toolbar" style={{ marginTop: 14 }}>
-            <button disabled={busy} onClick={() => copy(base, "Base URL")}>复制 Base URL</button>
-            <button disabled={busy} onClick={() => act(() => Api.RefreshWorkBuddyToken(), "已刷新号池凭据")}>续期全部凭据</button>
-          </div>
-          {st.lastError ? <div style={{ marginTop: 10, color: "#f87171", fontSize: 12 }}>{st.lastError}</div> : null}
         </div>
-
-        <div className="card">
-          <h3>接入配置</h3>
-          <div className="field-note" style={{ marginBottom: 10 }}>
-            · 供应商：自定义 → <span className="mono">OpenAI Compatible</span>，协议 Chat Completions<br />
-            · Base URL：<span className="mono">{base}</span>，API Key {requireKey ? "填访问 Key（本机也需要）" : "任意"}<br />
-            · Model ID：从统一列表选；置顶 WorkBuddy / Qoder / Trae 账号分别走对应平台原生模型<br />
-            · 需要统一命名时到「设置 → 模型映射」建别名（同一个 ID 分别映射各平台模型）
-          </div>
-          <pre className="mono" style={{ whiteSpace: "pre-wrap", fontSize: 12, background: "rgba(0,0,0,.25)", border: "1px solid var(--border)", borderRadius: 10, padding: 10, margin: 0 }}>
-{curl}
-          </pre>
-          <div className="toolbar" style={{ marginTop: 10 }}>
-            <button onClick={() => copy(curl, "示例命令")}>复制命令</button>
+        <div className="page-actions">
+          <div className="seg">
+            {TABS.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={"seg-item" + (tab === id ? " on" : "")}
+                onClick={() => setTab(id)}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
       </div>
 
-      <div className="card">
-        <div className="toolbar" style={{ marginBottom: 10 }}>
-          <h3 style={{ margin: 0 }}>局域网访问</h3>
-          <span className={"tag " + (lanOn ? "green" : "")}>{lanOn ? "已开启" : "未开启"}</span>
-          <span className="spacer" />
-          <button className={lanOn ? "danger" : "primary"} disabled={busy} onClick={toggleLan}>
-            {lanOn ? "关闭局域网访问" : "开启局域网访问"}
-          </button>
-        </div>
-        {!lanOn ? (
-          <div className="field-note" style={{ lineHeight: 1.9 }}>
-            默认只监听 <span className="mono">127.0.0.1:8800</span>。开启后监听 <span className="mono">0.0.0.0:8800</span>，
-            局域网设备可用；<b>非本机请求必须带访问 Key</b>，本机仍可直接访问。
-            <div>建议只在专用网络临时开启；同一局域网内拿到 Key 的设备都能消耗号池额度。</div>
-          </div>
-        ) : (
-          <>
-            <div style={{ color: "#fbbf24", fontSize: 12, marginBottom: 10 }}>
-              安全提示：访问 Key 等同于号池使用权；局域网内是 HTTP 明文，建议只在可信网络使用，不用时点右上角关闭。
-            </div>
-            <div className="kv" style={{ marginBottom: 12 }}>
-              <span className="k">访问 Key</span>
-              <span className="v" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <span className="mono">{keyText}</span>
-                <button style={{ padding: "2px 8px" }} disabled={busy} onClick={() => setShowKey((v) => !v)}>{showKey ? "隐藏" : "显示"}</button>
-                <button style={{ padding: "2px 8px" }} disabled={busy || !lanToken} onClick={() => copy(lanToken, "访问 Key")}>复制 Key</button>
-                <button style={{ padding: "2px 8px" }} disabled={busy} onClick={regenLan}>重新生成</button>
-              </span>
-              <span className="k">局域网 Base URL</span>
-              <span className="v">
-                {lanURLs.length ? lanURLs.map((u) => (
-                  <div key={u} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-                    <span className="mono" style={{ fontSize: 12 }}>{u}</span>
-                    <button style={{ padding: "2px 8px" }} disabled={busy} onClick={() => copy(u, "局域网 Base URL")}>复制</button>
-                  </div>
-                )) : <span className="muted">未检测到局域网 IPv4 地址（检查网卡后刷新）</span>}
-              </span>
-            </div>
-            <div className="field-note" style={{ marginBottom: 6 }}>
-              客户端 Base URL 用上面的地址（已含 /v1）；API Key 填访问 Key。{requireKey ? "已开启本机 Key 校验，127.0.0.1 也要带 Key。" : "本机 127.0.0.1 仍免 Key。"}
-            </div>
-            <pre className="mono" style={{ whiteSpace: "pre-wrap", fontSize: 12, background: "rgba(0,0,0,.25)", border: "1px solid var(--border)", borderRadius: 10, padding: 10, margin: 0 }}>
-{lanCurl}
-            </pre>
-            <div className="toolbar" style={{ marginTop: 10 }}>
-              <button disabled={busy} onClick={() => copy(lanCurl, "局域网调用命令")}>复制调用命令</button>
-              <button disabled={busy} onClick={() => copy(fwCmd, "防火墙放行命令")}>复制防火墙放行命令</button>
-            </div>
-            <div className="field-note" style={{ marginTop: 8 }}>
-              其他设备连不上：在管理员 PowerShell 运行防火墙命令（仅专用网络），或到 Windows 防火墙手动允许 TCP 8800。
-            </div>
-          </>
-        )}
-      </div>
-
-      <div className="card">
-        <div className="toolbar" style={{ marginBottom: 10 }}>
-          <h3 style={{ margin: 0 }}>本机请求 Key 校验</h3>
-          <span className={"tag " + (requireKey ? "green" : "")}>{requireKey ? "已开启" : "未开启"}</span>
-          <span className="spacer" />
-          <button className={requireKey ? "danger" : ""} disabled={busy} onClick={toggleRequireKey}>
-            {requireKey ? "关闭本机 Key 校验" : "开启本机 Key 校验"}
-          </button>
-        </div>
-        <div className="field-note" style={{ lineHeight: 1.9 }}>
-          默认 127.0.0.1 回环请求免 Key，本机任何程序都能调用号池。开启后，本机请求也必须带访问 Key
-          （与局域网共用同一个 Key，`/healthz` 除外），可防止本机脚本误用或盗用额度。
-        </div>
-        {requireKey ? (
-          <div className="kv" style={{ marginTop: 10 }}>
-            <span className="k">访问 Key</span>
-            <span className="v" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <span className="mono">{keyText}</span>
-              <button style={{ padding: "2px 8px" }} disabled={busy} onClick={() => setShowKey((v) => !v)}>{showKey ? "隐藏" : "显示"}</button>
-              <button style={{ padding: "2px 8px" }} disabled={busy || !lanToken} onClick={() => copy(lanToken, "访问 Key")}>复制 Key</button>
-              <button style={{ padding: "2px 8px" }} disabled={busy} onClick={regenLan}>重新生成</button>
-            </span>
-            <span className="k">示例</span>
-            <span className="v mono" style={{ fontSize: 12 }}>curl {base}/chat/completions -H "Authorization: Bearer &lt;访问 Key&gt;" ...</span>
-          </div>
-        ) : null}
-      </div>
-
-      <div className="card">
-        <div className="toolbar" style={{ marginBottom: 8 }}>
-          <h3 style={{ margin: 0 }}>统一可用模型（{unified.length}）</h3>
-          <span className="spacer" />
-          <button disabled={!unified.length} onClick={() => copy(unified.map((m) => m.id).join("\n"), "全部模型 ID")}>复制全部 ID</button>
-        </div>
-        <div className="field-note" style={{ marginBottom: 10 }}>
-          同名模型跨平台合并为一行；「支持平台」表示哪些平台的账号池能直出该模型。模型 ID 即客户端请求时填的 <span className="mono">model</span>。
-        </div>
-        <div className="table-wrap" style={{ maxHeight: 320 }}>
-          <table className="grid">
-            <thead>
-              <tr>
-                <th>Model ID</th>
-                <th>名称</th>
-                <th>支持平台</th>
-                <th style={{ width: 72 }}>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {unified.map((m) => (
-                <tr key={m.id}>
-                  <td className="mono">{m.id}</td>
-                  <td>{m.name || "-"}</td>
-                  <td>
-                    {(m.platforms || []).map((p) => (
-                      <span key={p} className={"tag " + (p === "qoder" ? "green" : "blue")} style={{ marginRight: 4 }}>
-                        {p === "qoder" ? "Qoder" : p === "trae" ? "Trae" : "WorkBuddy"}
-                      </span>
-                    ))}
-                  </td>
-                  <td>
-                    <button style={{ padding: "0 8px" }} onClick={() => copy(m.id, "模型 ID")}>复制</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div className="card">
-        <h3>WorkBuddy 原生模型（{models.length}）</h3>
-        <div className="table-wrap" style={{ maxHeight: 380 }}>
-          <table className="grid">
-            <thead>
-              <tr>
-                <th>Model ID</th>
-                <th>名称</th>
-                <th>上下文</th>
-                <th>工具</th>
-                <th>图片</th>
-              </tr>
-            </thead>
-            <tbody>
-              {models.map((m) => (
-                <tr key={m.id}>
-                  <td>{m.id}</td>
-                  <td>{m.name}</td>
-                  <td>{fmtCtx(m.maxInput)}</td>
-                  <td>{m.supportsTool ? "✓" : "-"}</td>
-                  <td>{m.supportsImage ? "✓" : "-"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {tab === "access" ? <AccessTab /> : null}
+      {tab === "models" ? <ModelsTab /> : null}
+      {tab === "aliases" ? <AliasesTab /> : null}
+      {tab === "prices" ? <PricesTab /> : null}
     </div>
   );
 }

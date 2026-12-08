@@ -1,0 +1,274 @@
+/* 动效约定：
+   1. 功能性动效（数字补间、弹窗、列表增删）由 framer-motion 负责，全局遵循 prefers-reduced-motion。
+   2. 装饰性动效只保留顶栏两枚状态胶囊（网关运行态 / 自动领取），其余一律不做。
+   3. 状态胶囊是「状态指示」，静态时也要一眼可辨，所以颜色与描边是主体，动画只是加分。 */
+
+@keyframes pageIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@property --gw-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@property --pill-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes gwSpin {
+  to {
+    --gw-angle: 360deg;
+  }
+}
+
+@keyframes pillBorderSpin {
+  to {
+    --pill-angle: 360deg;
+  }
+}
+
+@keyframes pillSweep {
+  0%,
+  52% {
+    transform: translateX(-160%) rotate(8deg);
+    opacity: 0;
+  }
+  60% {
+    opacity: 0.9;
+  }
+  88%,
+  100% {
+    transform: translateX(420%) rotate(8deg);
+    opacity: 0;
+  }
+}
+
+@keyframes gwHalo {
+  0%,
+  100% {
+    box-shadow: 0 0 12px 2px rgba(59, 130, 246, 0.36);
+  }
+  33% {
+    box-shadow: 0 0 16px 3px rgba(139, 92, 246, 0.38);
+  }
+  66% {
+    box-shadow: 0 0 18px 3px rgba(6, 182, 212, 0.36);
+  }
+}
+
+@keyframes liveHalo {
+  0%,
+  100% {
+    box-shadow: 0 0 10px 2px rgba(16, 185, 129, 0.3);
+  }
+  33% {
+    box-shadow: 0 0 14px 3px rgba(59, 130, 246, 0.34);
+  }
+  66% {
+    box-shadow: 0 0 16px 3px rgba(139, 92, 246, 0.32);
+  }
+}
+
+@keyframes barPulse {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+/* 状态胶囊 */
+.pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--panel);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur) var(--ease),
+    filter var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.pill:hover:not(:disabled) {
+  transform: translateY(-1px);
+  color: var(--text);
+}
+
+.pill:disabled {
+  cursor: wait;
+  opacity: 0.75;
+}
+
+.pill-action {
+  color: var(--text-mute);
+  font-size: var(--fs-xs);
+}
+
+/* 网关运行态：整块极光冷色渐变缓慢旋转 */
+.pill.gw.on {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.28);
+  background: linear-gradient(rgba(9, 9, 11, 0.32), rgba(9, 9, 11, 0.32)),
+    conic-gradient(
+      from var(--gw-angle),
+      rgba(59, 130, 246, 0.82),
+      rgba(99, 102, 241, 0.8) 22%,
+      rgba(139, 92, 246, 0.8) 44%,
+      rgba(6, 182, 212, 0.8) 66%,
+      rgba(16, 185, 129, 0.82) 84%,
+      rgba(59, 130, 246, 0.82)
+    );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 18px rgba(99, 102, 241, 0.26);
+  animation: gwSpin 8s linear infinite;
+}
+
+.pill.gw.on:hover:not(:disabled) {
+  filter: brightness(1.15) saturate(1.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 0 26px rgba(99, 102, 241, 0.38),
+    0 0 34px rgba(6, 182, 212, 0.28);
+}
+
+.pill.gw.on::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: gwHalo 3.8s ease-in-out infinite;
+}
+
+.pill.gw.on .pill-action {
+  color: rgba(255, 255, 255, 0.86);
+}
+
+/* 自动领取开启：深色底 + 同色系旋转描边 */
+.pill.auto.on {
+  color: var(--text);
+  border-color: transparent;
+  background: linear-gradient(var(--panel), var(--panel)) padding-box,
+    conic-gradient(
+        from var(--pill-angle),
+        #3b82f6,
+        #6366f1,
+        #8b5cf6,
+        #06b6d4,
+        #10b981,
+        #3b82f6
+      )
+      border-box;
+  animation: pillBorderSpin 8s linear infinite;
+}
+
+.pill.auto.on::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: liveHalo 4s ease-in-out infinite;
+}
+
+.pill.auto.on:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+/* 彗星扫光：只挂在网关运行态上 */
+.pill-shine {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pill-shine::before {
+  content: "";
+  position: absolute;
+  top: -60%;
+  bottom: -60%;
+  width: 42%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  transform: translateX(-160%) rotate(8deg);
+  animation: pillSweep 4.6s ease-in-out infinite;
+}
+
+/* 网关信号条 */
+.pulse-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.pulse-bars i {
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--text-mute);
+  transform-origin: bottom;
+}
+
+.pulse-bars i:nth-child(1) {
+  height: 5px;
+}
+
+.pulse-bars i:nth-child(2) {
+  height: 10px;
+}
+
+.pulse-bars i:nth-child(3) {
+  height: 7px;
+}
+
+.pill.gw.on .pulse-bars i {
+  background: #fff;
+  animation: barPulse 1.1s ease-in-out infinite;
+}
+
+.pill.gw.on .pulse-bars i:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.pill.gw.on .pulse-bars i:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page,
+  .pill,
+  .pill::after,
+  .pill-shine::before,
+  .pulse-bars i,
+  .spinner {
+    animation: none !important;
+  }
+  .pill:hover:not(:disabled) {
+    transform: none !important;
+  }
+}

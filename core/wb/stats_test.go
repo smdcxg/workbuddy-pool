@@ -10,6 +10,7 @@ func TestRecordRequestStats(t *testing.T) {
 	b := New(Config{
 		AccountsPath: filepath.Join(dir, "accounts.json"),
 		ListenAddr:   "127.0.0.1:0",
+		Store:        testStore(t, dir),
 		Logf:         func(string, ...any) {},
 	})
 	b.recordRequest("acc-1", true, "")

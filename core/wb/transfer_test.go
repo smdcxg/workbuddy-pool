@@ -8,13 +8,12 @@ import (
 func mustBridge(t *testing.T, dir string, accs ...Account) *Bridge {
 	t.Helper()
 	path := filepath.Join(dir, "accounts.json")
-	if err := saveAccountsFile(path, accs); err != nil {
-		t.Fatalf("save accounts: %v", err)
-	}
+	writeLegacyAccounts(t, path, accs)
 	return New(Config{
 		AccountsPath: path,
 		SecretsPath:  filepath.Join(dir, "secrets.json"),
 		UpstreamBase: "http://127.0.0.1:1",
+		Store:        testStore(t, dir),
 		Logf:         func(string, ...any) {},
 	})
 }
@@ -36,7 +35,9 @@ func TestExportImportRoundTripKeepsProxy(t *testing.T) {
 		t.Fatalf("export: %v", err)
 	}
 
-	p2 := NewPool(filepath.Join(dir, "p2.json"), "http://127.0.0.1:1", nil)
+	// 导入到独立目录：与 b 不共享同一个状态库，账号才是「新增」。
+	dir2 := t.TempDir()
+	p2 := NewPool(filepath.Join(dir2, "p2.json"), "http://127.0.0.1:1", nil, testStore(t, dir2))
 	res, err := p2.ImportPaste(code)
 	if err != nil || len(res.Added) != 1 {
 		t.Fatalf("import: err=%v added=%d notes=%v", err, len(res.Added), res.Notes)
@@ -58,7 +59,7 @@ func TestExportImportRoundTripKeepsProxy(t *testing.T) {
 
 func TestReimportUpdatesProxyOnlyWhenProvided(t *testing.T) {
 	dir := t.TempDir()
-	p := NewPool(filepath.Join(dir, "p.json"), "http://127.0.0.1:1", nil)
+	p := NewPool(filepath.Join(dir, "p.json"), "http://127.0.0.1:1", nil, testStore(t, dir))
 	base := Account{UserID: "u-200", Domain: "www.workbuddy.cn", Authorization: "Bearer t", DeviceToken: "d", Enabled: true}
 
 	base.Proxy = "http://1.1.1.1:1000"

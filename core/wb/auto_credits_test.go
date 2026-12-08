@@ -1,12 +1,28 @@
 package wb
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"workbuddy-pool/core/store"
 )
+
+// writeLegacyAccounts 写一份旧版 accounts.json，供号池首次导入状态库。
+func writeLegacyAccounts(t *testing.T, path string, list []Account) {
+	t.Helper()
+	raw, err := json.Marshal(list)
+	if err != nil {
+		t.Fatalf("marshal accounts: %v", err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatalf("write accounts: %v", err)
+	}
+}
 
 func TestRunCreditsRefreshUpdatesPool(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -23,18 +39,17 @@ func TestRunCreditsRefreshUpdatesPool(t *testing.T) {
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "accounts.json")
-	if err := saveAccountsFile(path, []Account{{
+	writeLegacyAccounts(t, path, []Account{{
 		Authorization: "Bearer test", UserID: "uid-1", Domain: "www.workbuddy.cn",
 		DeviceToken: "dev", Enabled: true, Nickname: "t",
-	}}); err != nil {
-		t.Fatalf("save: %v", err)
-	}
+	}})
 
 	var logs []string
 	b := New(Config{
 		AccountsPath: path,
 		SecretsPath:  filepath.Join(dir, "secrets.json"),
 		UpstreamBase: srv.URL,
+		Store:        testStore(t, dir),
 		Logf:         func(f string, a ...any) { logs = append(logs, f) },
 	})
 	if n := len(b.pool.snapshot()); n != 1 {
@@ -63,4 +78,15 @@ func TestRunCreditsRefreshUpdatesPool(t *testing.T) {
 	if len(logs) != before {
 		t.Fatalf("unexpected duplicate log: %v", logs[before:])
 	}
+}
+
+// testStore 打开测试用状态库，并在用例结束时关闭（Windows 下 TempDir 清理要求句柄已释放）。
+func testStore(t *testing.T, dir string) *store.Store {
+	t.Helper()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st
 }

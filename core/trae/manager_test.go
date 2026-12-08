@@ -3,10 +3,13 @@ package trae
 import (
 	"testing"
 	"time"
+
+	"workbuddy-pool/core/store"
 )
 
 func TestAddReturnsTTLAndUnlocks(t *testing.T) {
-	m, err := NewManager(t.TempDir(), nil)
+	dir := t.TempDir()
+	m, err := NewManager(dir, nil, testStore(t, dir))
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
@@ -37,7 +40,8 @@ func TestBuildCodeAndDefaultFunction(t *testing.T) {
 	if got := normalizeBuildCode("20250101"); got != "20250101" {
 		t.Fatalf("numeric build version should be kept, got %s", got)
 	}
-	m, err := NewManager(t.TempDir(), nil)
+	dir := t.TempDir()
+	m, err := NewManager(dir, nil, testStore(t, dir))
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
@@ -51,7 +55,7 @@ func TestBuildCodeAndDefaultFunction(t *testing.T) {
 
 func TestClaimStatePersistsAcrossRestart(t *testing.T) {
 	dir := t.TempDir()
-	m1, err := NewManager(dir, nil)
+	m1, err := NewManager(dir, nil, testStore(t, dir))
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
@@ -62,7 +66,7 @@ func TestClaimStatePersistsAcrossRestart(t *testing.T) {
 	m1.mu.Unlock()
 	m1.saveClaims()
 
-	m2, err := NewManager(dir, nil)
+	m2, err := NewManager(dir, nil, testStore(t, dir))
 	if err != nil {
 		t.Fatalf("NewManager2: %v", err)
 	}
@@ -82,7 +86,8 @@ func TestClaimStatePersistsAcrossRestart(t *testing.T) {
 }
 
 func TestLocalStreakTracksConsecutiveDays(t *testing.T) {
-	m, err := NewManager(t.TempDir(), nil)
+	dir := t.TempDir()
+	m, err := NewManager(dir, nil, testStore(t, dir))
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
@@ -116,4 +121,15 @@ func TestLocalStreakTracksConsecutiveDays(t *testing.T) {
 	if got != 1 {
 		t.Fatalf("断签后应从 1 开始，got %d", got)
 	}
+}
+
+// testStore 打开测试用状态库，并在用例结束时关闭（Windows 下 TempDir 清理要求句柄已释放）。
+func testStore(t *testing.T, dir string) *store.Store {
+	t.Helper()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st
 }

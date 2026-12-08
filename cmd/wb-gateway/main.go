@@ -29,7 +29,7 @@ func defaultDataDir() string {
 }
 
 func main() {
-	dataDir := flag.String("data", defaultDataDir(), "数据目录（含 accounts.json / settings.json）")
+	dataDir := flag.String("data", defaultDataDir(), "数据目录（首次启动会把 accounts.json / settings.json 导入 pool.db）")
 	listen := flag.String("listen", envOr("WB_LISTEN", "127.0.0.1:8800"), "监听地址，例如 0.0.0.0:8800")
 	apiKey := flag.String("api-key", os.Getenv("WB_API_KEY"), "API Key（非空则请求需带 Authorization: Bearer <key> 或 X-Api-Key；/healthz 除外）")
 	autoCheckin := flag.Bool("auto-checkin", false, "强制开启每日自动领取；不传则按 settings.json")
@@ -37,8 +37,12 @@ func main() {
 
 	logger := log.New(os.Stderr, "", log.LstdFlags)
 	accountsPath := filepath.Join(*dataDir, "accounts.json")
+	dbPath := filepath.Join(*dataDir, "pool.db")
 	if _, err := os.Stat(accountsPath); err != nil {
-		logger.Fatalf("找不到号池文件 %s（先在客户端里导入账号，再把 accounts.json 复制到服务器）", accountsPath)
+		if _, dbErr := os.Stat(dbPath); dbErr != nil {
+			logger.Fatalf("找不到号池数据 %s 或 %s（先在客户端里导入账号，再把数据目录复制到服务器）", accountsPath, dbPath)
+		}
+		logger.Printf("未找到 %s，改用已有的 %s", accountsPath, dbPath)
 	}
 
 	b := wb.New(wb.Config{

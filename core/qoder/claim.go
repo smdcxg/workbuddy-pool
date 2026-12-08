@@ -435,7 +435,7 @@ func (m *Manager) setClaim(id, result string, amount int) {
 	m.saveClaims()
 }
 
-// claimsFile 保存签到结果，重启后仍能显示当日已签到。
+// claimsFile 是旧版领取记录文件（仅首次导入状态库时读取）。
 func (m *Manager) claimsFile() string {
 	return filepath.Join(m.dataDir, "qoder-claims.json")
 }
@@ -444,18 +444,59 @@ type claimsDisk struct {
 	Claims map[string]claimState `json:"claims"`
 }
 
-func (m *Manager) loadClaims() {
-	raw, err := os.ReadFile(m.claimsFile())
-	if err != nil {
+// importLegacyClaims 把旧版 qoder-claims.json 导入状态库（只做一次）。
+func (m *Manager) importLegacyClaims() {
+	if m.st == nil {
 		return
 	}
-	var d claimsDisk
-	if json.Unmarshal(raw, &d) != nil || d.Claims == nil {
+	err := m.st.ImportOnce("claims:qoder", func() error {
+		raw, err := os.ReadFile(m.claimsFile())
+		if err != nil {
+			return nil // 没有旧数据可导
+		}
+		var d claimsDisk
+		if json.Unmarshal(raw, &d) != nil || d.Claims == nil {
+			return nil
+		}
+		if len(d.Claims) == 0 {
+			return nil
+		}
+		rows := make(map[string][]byte, len(d.Claims))
+		for id, ck := range d.Claims {
+			b, err := json.Marshal(ck)
+			if err != nil {
+				return err
+			}
+			rows[id] = b
+		}
+		if err := m.st.SaveClaims(platformQoder, rows); err != nil {
+			return err
+		}
+		m.logf("已从旧版 JSON 迁移 %d 条领取记录", len(rows))
+		return nil
+	})
+	if err != nil {
+		m.logf("导入旧版领取记录失败: %v", err)
+	}
+}
+
+func (m *Manager) loadClaims() {
+	if m.st == nil {
+		return
+	}
+	m.importLegacyClaims()
+	stored, err := m.st.Claims(platformQoder)
+	if err != nil {
+		m.logf("读取领取记录失败: %v", err)
 		return
 	}
 	cutoff := time.Now().AddDate(0, 0, -7)
 	m.mu.Lock()
-	for id, ck := range d.Claims {
+	for id, raw := range stored {
+		var ck claimState
+		if json.Unmarshal(raw, &ck) != nil {
+			continue
+		}
 		if ck.At.IsZero() || ck.At.Before(cutoff) {
 			continue
 		}
@@ -468,21 +509,20 @@ func (m *Manager) loadClaims() {
 }
 
 func (m *Manager) saveClaims() {
+	if m.st == nil {
+		return
+	}
 	m.mu.Lock()
-	cp := make(map[string]claimState, len(m.claims))
+	rows := make(map[string][]byte, len(m.claims))
 	for k, v := range m.claims {
-		cp[k] = v
+		raw, err := json.Marshal(v)
+		if err != nil {
+			continue
+		}
+		rows[k] = raw
 	}
 	m.mu.Unlock()
-	raw, err := json.MarshalIndent(claimsDisk{Claims: cp}, "", "  ")
-	if err != nil {
-		return
-	}
-	if err := os.MkdirAll(m.dataDir, 0o700); err != nil {
-		return
-	}
-	tmp := m.claimsFile() + ".tmp"
-	if os.WriteFile(tmp, raw, 0o600) == nil {
-		_ = os.Rename(tmp, m.claimsFile())
+	if err := m.st.SaveClaims(platformQoder, rows); err != nil {
+		m.logf("保存领取记录失败: %v", err)
 	}
 }

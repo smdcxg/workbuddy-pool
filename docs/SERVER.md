@@ -22,29 +22,29 @@ go build -trimpath -ldflags "-s -w" -o wb-gateway ./cmd/wb-gateway
 %APPDATA%\workbuddy-pool\
 ```
 
-无界面网关至少需要：
+无界面网关只需要状态库：
 
 ```text
-accounts.json    # WorkBuddy 号池
-settings.json    # 可选，自动领取开关
+pool.db          # SQLite 状态库：WorkBuddy 账号、签到记录、设置
 ```
 
-把这两个文件复制到服务器的私有目录，例如：
+把数据目录复制到服务器的私有目录，例如：
 
 ```text
 /opt/workbuddy-pool/
-├── accounts.json
-└── settings.json
+└── pool.db
 ```
+
+只复制旧版 `accounts.json`（和可选的 `settings.json`）也可以：首次启动会自动导入到 `pool.db`，之后以 `pool.db` 为准。
 
 权限建议：
 
 ```bash
 chmod 700 /opt/workbuddy-pool
-chmod 600 /opt/workbuddy-pool/accounts.json /opt/workbuddy-pool/settings.json
+chmod 600 /opt/workbuddy-pool/pool.db*
 ```
 
-`accounts.json` 含账号凭据和代理密码，不要放在 Web 根目录、代码仓库或可被他人读取的位置。
+`pool.db` 含账号凭据和代理密码，不要放在 Web 根目录、代码仓库或可被他人读取的位置。
 
 ## 3. 启动
 
@@ -59,10 +59,10 @@ chmod 600 /opt/workbuddy-pool/accounts.json /opt/workbuddy-pool/settings.json
 
 | 参数 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `-data` | `WB_DATA_DIR` | `%APPDATA%\workbuddy-pool` / 用户配置目录 | 数据目录 |
+| `-data` | `WB_DATA_DIR` | `%APPDATA%\workbuddy-pool` / 用户配置目录 | 数据目录（首次启动会把旧版 `accounts.json` / `settings.json` 导入 `pool.db`） |
 | `-listen` | `WB_LISTEN` | `127.0.0.1:8800` | 监听地址 |
 | `-api-key` | `WB_API_KEY` | 空 | 非空时启用鉴权 |
-| `-auto-checkin` | — | `false` | 强制开启每日自动领取；不传则读 `settings.json` |
+| `-auto-checkin` | — | `false` | 强制开启每日自动领取；不传则读状态库里的设置 |
 
 启动后：
 
@@ -190,16 +190,16 @@ docker run -d --name wb-gateway \
   workbuddy-pool-gateway
 ```
 
-数据目录必须可写：Token 续期、每日领取状态会写回 `accounts.json` / `settings.json`。如果只想只读运行，请关闭自动领取并接受重启后凭据状态不持久化。
+数据目录必须可写：Token 续期、每日领取状态会写回 `pool.db`。如果只想只读运行，请关闭自动领取并接受重启后凭据状态不持久化。
 
 ## 8. 运维注意事项
 
-- **凭据会过期**：Access Token 过期后需要回 Windows 客户端续期，再把新的 `accounts.json` 同步到服务器。无界面网关没有界面，无法完成需要交互的重新登录。
+- **凭据会过期**：Access Token 过期后需要回 Windows 客户端续期，再把新的 `pool.db` 同步到服务器。无界面网关没有界面，无法完成需要交互的重新登录。
 - **代理依赖**：账号配置了代理时，服务器必须能访问该代理。换机后代理绑定源 IP 的情况要改配置。
-- **自动领取**：`-auto-checkin` 或 `settings.json` 开启后，进程内每 30 分钟检查一次；进程停止则不会执行。
+- **自动领取**：`-auto-checkin` 或状态库里的设置开启后，进程内每 30 分钟检查一次；进程停止则不会执行。
 - **日志**：输出到 stderr，交给 systemd/journald 或容器日志收集。日志不含 Token，但可能包含账号昵称和错误信息。
-- **更新**：替换二进制后重启服务。数据文件格式向后兼容；升级前建议备份 `accounts.json`。
-- **备份**：只备份 `accounts.json` 和 `settings.json`，并加密保管。不要把备份提交到 Git。
+- **更新**：替换二进制后重启服务。状态库结构向后兼容；升级前建议备份 `pool.db`（连同 `-wal` / `-shm`，或先正常停止服务再复制）。
+- **备份**：只备份 `pool.db`（含伴生文件），并加密保管。不要把备份提交到 Git。
 
 ## 9. 安全检查清单
 

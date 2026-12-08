@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"workbuddy-pool/core/store"
 	"workbuddy-pool/core/trae/gateway"
 	"workbuddy-pool/core/wb"
 )
@@ -23,6 +24,8 @@ type Manager struct {
 	mu       sync.Mutex
 	dataDir  string
 	path     string
+	st       *store.Store
+	logf     func(string, ...any)
 	accounts []Account
 	quotas   map[string]Quota
 	claims   map[string]claimState
@@ -43,13 +46,25 @@ type gwToken struct {
 	exp   int64
 }
 
-func NewManager(dataDir string, logf func(string, ...any)) (*Manager, error) {
+// platformTrae 是本地状态库里 Trae 账号/签到记录所在的平台键。
+const platformTrae = "trae"
+
+func NewManager(dataDir string, logf func(string, ...any), st *store.Store) (*Manager, error) {
 	if logf == nil {
 		logf = func(string, ...any) {}
+	}
+	if st == nil {
+		opened, err := store.Open(dataDir)
+		if err != nil {
+			return nil, err
+		}
+		st = opened
 	}
 	m := &Manager{
 		dataDir:  dataDir,
 		path:     filepath.Join(dataDir, "trae-accounts.json"),
+		st:       st,
+		logf:     logf,
 		quotas:   map[string]Quota{},
 		claims:   map[string]claimState{},
 		cooling:  map[string]time.Time{},
@@ -67,13 +82,14 @@ func NewManager(dataDir string, logf func(string, ...any)) (*Manager, error) {
 	return m, nil
 }
 
-func (m *Manager) load() error {
+// readLegacyAccounts 只读旧版 trae-accounts.json（仅用于首次导入状态库）。
+func (m *Manager) readLegacyAccounts() ([]Account, error) {
 	raw, err := os.ReadFile(m.path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil
+			return nil, nil
 		}
-		return err
+		return nil, err
 	}
 	var list []Account
 	if err := json.Unmarshal(raw, &list); err != nil {
@@ -81,12 +97,68 @@ func (m *Manager) load() error {
 			Accounts []Account `json:"accounts"`
 		}
 		if err2 := json.Unmarshal(raw, &wrap); err2 != nil {
-			return fmt.Errorf("trae-accounts.json 解析失败: %w", err)
+			return nil, fmt.Errorf("trae-accounts.json 解析失败: %w", err)
 		}
 		list = wrap.Accounts
 	}
-	for i := range list {
-		m.normalize(&list[i])
+	return list, nil
+}
+
+func accountRows(list []Account) ([]store.Row, error) {
+	rows := make([]store.Row, 0, len(list))
+	for _, a := range list {
+		raw, err := json.Marshal(a)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, store.Row{ID: a.ID, Data: raw})
+	}
+	return rows, nil
+}
+
+func (m *Manager) importLegacyAccounts() error {
+	return m.st.ImportOnce("accounts:trae", func() error {
+		list, err := m.readLegacyAccounts()
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			return nil // 没有旧数据可导
+		}
+		for i := range list {
+			m.normalize(&list[i])
+		}
+		rows, err := accountRows(list)
+		if err != nil {
+			return err
+		}
+		if err := m.st.SaveAccounts(platformTrae, rows); err != nil {
+			return err
+		}
+		m.logf("已从旧版 JSON 迁移 %d 个账号", len(list))
+		return nil
+	})
+}
+
+func (m *Manager) load() error {
+	if m.st == nil {
+		return fmt.Errorf("本地状态库未就绪")
+	}
+	if err := m.importLegacyAccounts(); err != nil {
+		return err
+	}
+	rows, err := m.st.Accounts(platformTrae)
+	if err != nil {
+		return err
+	}
+	list := make([]Account, 0, len(rows))
+	for _, r := range rows {
+		var a Account
+		if err := json.Unmarshal(r.Data, &a); err != nil {
+			return err
+		}
+		m.normalize(&a)
+		list = append(list, a)
 	}
 	m.accounts = list
 	return nil
@@ -100,18 +172,14 @@ func (m *Manager) Reload() error {
 }
 
 func (m *Manager) saveLocked() error {
-	raw, err := json.MarshalIndent(m.accounts, "", "  ")
+	if m.st == nil {
+		return fmt.Errorf("本地状态库未就绪")
+	}
+	rows, err := accountRows(m.accounts)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(m.dataDir, 0o700); err != nil {
-		return err
-	}
-	tmp := m.path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, m.path)
+	return m.st.SaveAccounts(platformTrae, rows)
 }
 
 func makeAccountID(uid, email string) string {
@@ -282,11 +350,13 @@ func (m *Manager) Delete(ids []string) error {
 	}
 	m.mu.Lock()
 	kept := m.accounts[:0]
+	dropped := make([]string, 0, len(del))
 	for _, a := range m.accounts {
 		if !del[a.ID] {
 			kept = append(kept, a)
 			continue
 		}
+		dropped = append(dropped, a.ID)
 		delete(m.quotas, a.ID)
 		delete(m.claims, a.ID)
 		delete(m.cooling, a.ID)
@@ -301,6 +371,12 @@ func (m *Manager) Delete(ids []string) error {
 	m.mu.Unlock()
 	if err != nil {
 		return err
+	}
+	// 账号与它的签到记录一起删除（同一事务）。
+	for _, id := range dropped {
+		if derr := m.st.DeleteAccount(platformTrae, id); derr != nil {
+			return derr
+		}
 	}
 	m.saveClaims()
 	return nil

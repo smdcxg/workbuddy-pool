@@ -9,9 +9,10 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
+
+	"workbuddy-pool/core/store"
 )
 
 // tokenUsage 是从上游响应里旁路截获的 token 用量。
@@ -105,81 +106,71 @@ type usageDisk struct {
 
 const usageKeepDays = 60
 
-// usageStore 按「日期 → 平台|模型」聚合 token 用量并落盘到 usage.json。
+// usageStore 按「日期 → 平台|模型」聚合 token 用量，写入本地状态库。
 type usageStore struct {
-	mu       sync.Mutex
-	path     string
-	days     map[string]map[string]*usageBucket
-	dirty    bool
-	lastSave time.Time
+	st *store.Store
 }
 
-func newUsageStore(dataDir string) *usageStore {
-	u := &usageStore{path: filepath.Join(dataDir, "usage.json"), days: map[string]map[string]*usageBucket{}}
-	if raw, err := os.ReadFile(u.path); err == nil {
-		var d usageDisk
-		if json.Unmarshal(raw, &d) == nil && d.Days != nil {
-			u.days = d.Days
+func newUsageStore(dataDir string, st *store.Store) *usageStore {
+	if st == nil {
+		if opened, err := store.Open(dataDir); err == nil {
+			st = opened
 		}
 	}
-	cutoff := time.Now().AddDate(0, 0, -usageKeepDays).Format("2006-01-02")
-	for day := range u.days {
-		if day < cutoff {
-			delete(u.days, day)
-		}
-	}
+	u := &usageStore{st: st}
+	u.importLegacy(dataDir)
 	return u
 }
 
+// importLegacy 把旧版 usage.json 导入状态库（只做一次），并清掉过期天数。
+func (u *usageStore) importLegacy(dataDir string) {
+	if u.st == nil {
+		return
+	}
+	_ = u.st.ImportOnce("usage:hub", func() error {
+		raw, err := os.ReadFile(filepath.Join(dataDir, "usage.json"))
+		if err != nil {
+			return nil // 没有旧数据可导
+		}
+		var d usageDisk
+		if json.Unmarshal(raw, &d) != nil || len(d.Days) == 0 {
+			return nil
+		}
+		for day, m := range d.Days {
+			for key, b := range m {
+				if b == nil {
+					continue
+				}
+				if err := u.st.AddUsage(day, key, store.Bucket{
+					Requests:   b.Requests,
+					Prompt:     b.Prompt,
+					Completion: b.Completion,
+					Estimated:  b.Estimated,
+				}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	_ = u.st.PruneUsage(time.Now().AddDate(0, 0, -usageKeepDays).Format("2006-01-02"))
+}
+
 func (u *usageStore) Add(platform, model string, tu tokenUsage, at time.Time) {
+	if u.st == nil {
+		return
+	}
 	platform = strings.TrimSpace(platform)
 	model = strings.TrimSpace(model)
 	if model == "" {
 		model = "unknown"
 	}
-	key := platform + "|" + model
-	day := at.Format("2006-01-02")
-	u.mu.Lock()
-	m := u.days[day]
-	if m == nil {
-		m = map[string]*usageBucket{}
-		u.days[day] = m
-	}
-	b := m[key]
-	if b == nil {
-		b = &usageBucket{}
-		m[key] = b
-	}
-	b.Requests++
-	b.Prompt += int64(tu.Prompt)
-	b.Completion += int64(tu.Completion)
-	b.Estimated = b.Estimated || tu.Est
-	u.dirty = true
-	u.mu.Unlock()
-}
-
-// Flush 落盘用量；force=false 时最多每 10 秒写一次。
-func (u *usageStore) Flush(force bool) {
-	u.mu.Lock()
-	if !u.dirty || (!force && time.Since(u.lastSave) < 10*time.Second) {
-		u.mu.Unlock()
-		return
-	}
-	u.dirty = false
-	u.lastSave = time.Now()
-	raw, err := json.MarshalIndent(usageDisk{Days: u.days}, "", "  ")
-	path := u.path
-	u.mu.Unlock()
-	if err != nil {
-		return
-	}
-	if os.MkdirAll(filepath.Dir(path), 0o700) != nil {
-		return
-	}
-	tmp := path + ".tmp"
-	if os.WriteFile(tmp, raw, 0o600) == nil {
-		_ = os.Rename(tmp, path)
-	}
+	_ = u.st.AddUsage(at.Format("2006-01-02"), platform+"|"+model, store.Bucket{
+		Requests:   1,
+		Prompt:     int64(tu.Prompt),
+		Completion: int64(tu.Completion),
+		Estimated:  tu.Est,
+	})
 }
 
 // View 返回最近 days 天的用量，按日期倒序、行内按 token 总量降序。
@@ -187,12 +178,25 @@ func (u *usageStore) View(prices map[string]ModelPrice, days int) []UsageDay {
 	if days <= 0 {
 		days = 7
 	}
-	byDay := map[string][]UsageRow{}
-	dates := make([]string, 0)
-	u.mu.Lock()
-	for day, m := range u.days {
-		rows := make([]UsageRow, 0, len(m))
-		for key, b := range m {
+	if u.st == nil {
+		return nil
+	}
+	all, err := u.st.Usage("")
+	if err != nil {
+		return nil
+	}
+	dates := make([]string, 0, len(all))
+	for day := range all {
+		dates = append(dates, day)
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(dates)))
+	if len(dates) > days {
+		dates = dates[:days]
+	}
+	out := make([]UsageDay, 0, len(dates))
+	for _, day := range dates {
+		rows := make([]UsageRow, 0, len(all[day]))
+		for key, b := range all[day] {
 			platform, model := key, ""
 			if i := strings.Index(key, "|"); i >= 0 {
 				platform, model = key[:i], key[i+1:]
@@ -209,19 +213,8 @@ func (u *usageStore) View(prices map[string]ModelPrice, days int) []UsageDay {
 			})
 		}
 		sort.Slice(rows, func(i, j int) bool { return rows[i].Total > rows[j].Total })
-		byDay[day] = rows
-		dates = append(dates, day)
-	}
-	u.mu.Unlock()
-
-	sort.Sort(sort.Reverse(sort.StringSlice(dates)))
-	if len(dates) > days {
-		dates = dates[:days]
-	}
-	out := make([]UsageDay, 0, len(dates))
-	for _, day := range dates {
-		d := UsageDay{Date: day, Rows: byDay[day]}
-		for _, r := range d.Rows {
+		d := UsageDay{Date: day, Rows: rows}
+		for _, r := range rows {
 			d.Requests += r.Requests
 			d.Prompt += r.Prompt
 			d.Completion += r.Completion

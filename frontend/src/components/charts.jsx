@@ -1,228 +1,195 @@
-// 基于 Recharts 的仪表盘图表：环形积分、输入/输出堆叠柱、成功率仪表盘。
-import { useState } from "react";
+// 图表统一封装：Recharts + 全局暗色主题，所有图表共用同一套配色与提示框。
+import { useId } from "react";
 import {
-  ResponsiveContainer, PieChart, Pie, Cell, Tooltip,
-  BarChart, Bar, XAxis, YAxis, CartesianGrid,
-  RadialBarChart, RadialBar, PolarAngleAxis,
-  AreaChart, Area,
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
 } from "recharts";
-import { fmtCredit, fmtTokens, fmtCost } from "../lib/format.js";
+import { fmtCost, fmtTokens } from "../lib/format.js";
 
-const PLATFORM_COLORS = { WorkBuddy: "#3b82f6", Qoder: "#10b981", "Trae CN": "#f59e0b" };
+export const CHART_COLORS = {
+  in: "#3b82f6",
+  out: "#8b5cf6",
+  workbuddy: "#3b82f6",
+  qoder: "#8b5cf6",
+  trae: "#10b981",
+  ok: "#10b981",
+  err: "#ef4444",
+  series: ["#3b82f6", "#8b5cf6", "#10b981", "#06b6d4", "#f59e0b", "#ef4444"],
+};
 
-function Tip({ children }) {
-  return <div className="chart-tip">{children}</div>;
-}
+const GRID = "rgba(255,255,255,0.05)";
 
-export function CreditsDonut({ data, centerTop, centerSub }) {
-  const [active, setActive] = useState(-1);
-  const positive = data.filter((d) => d.value > 0);
+function Tip({ active, payload, label, fmt }) {
+  if (!active || !payload || !payload.length) return null;
   return (
-    <div className="cdonut">
-      {positive.length === 0 ? (
-        <div className="donut-empty" />
-      ) : (
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
-            <Pie
-              data={positive}
-              dataKey="value"
-              nameKey="name"
-              innerRadius={34}
-              outerRadius={52}
-              paddingAngle={2}
-              stroke="none"
-              isAnimationActive
-              animationDuration={900}
-              onMouseEnter={(_, i) => setActive(i)}
-              onMouseLeave={() => setActive(-1)}
-            >
-              {positive.map((d, i) => (
-                <Cell
-                  key={d.name}
-                  fill={PLATFORM_COLORS[d.name] || "#64748b"}
-                  opacity={active < 0 || active === i ? 1 : 0.4}
-                  style={{ transition: "opacity .2s" }}
-                />
-              ))}
-            </Pie>
-            <Tooltip
-              content={({ active: on, payload }) => {
-                if (!on || !payload || !payload.length) return null;
-                const d = payload[0].payload;
-                return (
-                  <Tip>
-                    <b>{d.name}</b>
-                    <div>{fmtCredit(d.value)} 剩余积分</div>
-                    <div className="dim">{d.enabled}/{d.total} 启用</div>
-                  </Tip>
-                );
-              }}
-            />
-          </PieChart>
-        </ResponsiveContainer>
-      )}
-      <div className="donut-center">
-        <div className="donut-top">{centerTop}</div>
-        <div className="donut-sub">{centerSub}</div>
-      </div>
+    <div className="chart-tip">
+      {label ? <div className="chart-tip-title">{label}</div> : null}
+      {payload.map((p) => (
+        <div className="chart-tip-row" key={p.dataKey || p.name}>
+          <span className="chart-tip-key">
+            <span className="chart-tip-dot" style={{ background: p.color || p.payload?.color }} />
+            {p.name}
+          </span>
+          <span>{fmt ? fmt(p.value) : p.value}</span>
+        </div>
+      ))}
     </div>
   );
 }
 
-export function UsageBars({ data, reduce, height = 96 }) {
+export function ChartLegend({ items = [] }) {
+  if (!items.length) return null;
   return (
-    <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={data} margin={{ top: 8, right: 2, left: 2, bottom: 0 }} barCategoryGap="28%">
-        <CartesianGrid vertical={false} stroke="rgba(255,255,255,.06)" />
-        <XAxis
-          dataKey="date"
-          interval={0}
-          tickLine={false}
-          axisLine={false}
-          tick={{ fill: "rgba(255,255,255,.45)", fontSize: 9 }}
-        />
-        <YAxis hide />
-        <Tooltip
-          cursor={{ fill: "rgba(255,255,255,.05)" }}
-          content={({ active, payload, label }) => {
-            if (!active || !payload || !payload.length) return null;
-            const d = payload[0].payload;
-            const approx = d.estimated ? "≈" : "";
-            return (
-              <Tip>
-                <b>{d.date}</b>
-                <div>请求 {d.requests} 次</div>
-                <div>输入 {approx}{fmtTokens(d.input)} · 输出 {approx}{fmtTokens(d.output)}</div>
-                <div>合计 {approx}{fmtTokens(d.total)} tokens</div>
-                {d.cost > 0 ? <div>费用 {approx}{fmtCost(d.cost)}</div> : null}
-              </Tip>
-            );
-          }}
-        />
-        <Bar dataKey="input" name="输入" stackId="t" fill="#3b82f6" radius={[0, 0, 3, 3]} isAnimationActive={!reduce} animationDuration={750} />
-        <Bar dataKey="output" name="输出" stackId="t" fill="#10b981" radius={[3, 3, 0, 0]} isAnimationActive={!reduce} animationDuration={750} />
-      </BarChart>
-    </ResponsiveContainer>
+    <div className="chart-legend">
+      {items.map((it) => (
+        <span className="chart-legend-item" key={it.label}>
+          <span className="chart-legend-dot" style={{ background: it.color }} />
+          {it.label}
+          {it.value !== undefined ? <span className="dim">{it.value}</span> : null}
+        </span>
+      ))}
+    </div>
   );
 }
 
-export function SuccessGauge({ pct, success, fail, label, reduce }) {
-  const value = Math.max(0, Math.min(100, pct || 0));
-  const color = value >= 80 ? "#10b981" : value >= 50 ? "#f59e0b" : "#ef4444";
+const shortDate = (d) => (d || "").slice(5);
+
+// TokensTrend：按天堆叠展示输入/输出 token。
+export function TokensTrend({ data = [], height = 200, reduce = false }) {
+  const uid = useId().replace(/:/g, "");
+  const rows = data
+    .slice()
+    .reverse()
+    .map((d) => ({ date: shortDate(d.date), 输入: d.promptTokens || 0, 输出: d.completionTokens || 0 }));
+  if (!rows.length) return <div className="chart-empty">暂无用量数据</div>;
   return (
-    <div className="gauge">
+    <div className="chart" style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
-        <RadialBarChart innerRadius="70%" outerRadius="100%" data={[{ name: "成功率", value }]} startAngle={90} endAngle={-270}>
-          <PolarAngleAxis type="number" domain={[0, 100]} tick={false} />
-          <RadialBar
-            dataKey="value"
-            cornerRadius={10}
-            fill={color}
-            background={{ fill: "#26272f" }}
+        <AreaChart data={rows} margin={{ top: 6, right: 6, left: -14, bottom: 0 }}>
+          <defs>
+            <linearGradient id={`in${uid}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={CHART_COLORS.in} stopOpacity={0.5} />
+              <stop offset="100%" stopColor={CHART_COLORS.in} stopOpacity={0.03} />
+            </linearGradient>
+            <linearGradient id={`out${uid}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={CHART_COLORS.out} stopOpacity={0.5} />
+              <stop offset="100%" stopColor={CHART_COLORS.out} stopOpacity={0.03} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid vertical={false} stroke={GRID} />
+          <XAxis dataKey="date" tickLine={false} axisLine={false} />
+          <YAxis tickFormatter={fmtTokens} tickLine={false} axisLine={false} width={48} />
+          <Tooltip content={<Tip fmt={fmtTokens} />} cursor={{ stroke: "rgba(255,255,255,0.12)" }} />
+          <Area
+            type="monotone"
+            dataKey="输入"
+            stackId="1"
+            stroke={CHART_COLORS.in}
+            strokeWidth={1.6}
+            fill={`url(#in${uid})`}
             isAnimationActive={!reduce}
-            animationDuration={900}
           />
-          <Tooltip
-            content={({ active, payload }) => {
-              if (!active || !payload || !payload.length) return null;
-              return (
-                <Tip>
-                  <b>成功率 {value.toFixed(1)}%</b>
-                  <div>成功 {success} · 失败 {fail}</div>
-                </Tip>
-              );
-            }}
+          <Area
+            type="monotone"
+            dataKey="输出"
+            stackId="1"
+            stroke={CHART_COLORS.out}
+            strokeWidth={1.6}
+            fill={`url(#out${uid})`}
+            isAnimationActive={!reduce}
           />
-        </RadialBarChart>
+        </AreaChart>
       </ResponsiveContainer>
-      <div className="gauge-label">{label}</div>
     </div>
   );
 }
 
-// TokensTrend 是总览用的轻量趋势图：只画一条渐变面积线，细节放用量明细弹窗。
-export function TokensTrend({ data, reduce }) {
+// UsageBars：按天堆叠柱状图（输入/输出）。
+export function UsageBars({ data = [], height = 200, reduce = false }) {
+  const rows = data
+    .slice()
+    .reverse()
+    .map((d) => ({ date: shortDate(d.date), 输入: d.promptTokens || 0, 输出: d.completionTokens || 0 }));
+  if (!rows.length) return <div className="chart-empty">暂无用量数据</div>;
   return (
-    <ResponsiveContainer width="100%" height={64}>
-      <AreaChart data={data} margin={{ top: 4, right: 2, left: 2, bottom: 0 }}>
-        <defs>
-          <linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.35} />
-            <stop offset="100%" stopColor="#3b82f6" stopOpacity={0.02} />
-          </linearGradient>
-        </defs>
-        <Tooltip
-          cursor={{ stroke: "rgba(255,255,255,.18)" }}
-          content={({ active, payload }) => {
-            if (!active || !payload || !payload.length) return null;
-            const d = payload[0].payload;
-            const approx = d.estimated ? "≈" : "";
-            return (
-              <Tip>
-                <b>{d.date}</b>
-                <div>{d.requests} 次请求</div>
-                <div>{approx}{fmtTokens(d.total)} tokens</div>
-                {d.cost > 0 ? <div>费用 {approx}{fmtCost(d.cost)}</div> : null}
-              </Tip>
-            );
-          }}
-        />
-        <Area
-          type="monotone"
-          dataKey="total"
-          stroke="#60a5fa"
-          strokeWidth={2}
-          fill="url(#trendFill)"
-          isAnimationActive={!reduce}
-          animationDuration={900}
-          dot={false}
-          activeDot={{ r: 4, strokeWidth: 0, fill: "#10b981" }}
-        />
-      </AreaChart>
-    </ResponsiveContainer>
+    <div className="chart" style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={rows} margin={{ top: 6, right: 6, left: -14, bottom: 0 }}>
+          <CartesianGrid vertical={false} stroke={GRID} />
+          <XAxis dataKey="date" tickLine={false} axisLine={false} />
+          <YAxis tickFormatter={fmtTokens} tickLine={false} axisLine={false} width={48} />
+          <Tooltip content={<Tip fmt={fmtTokens} />} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
+          <Bar dataKey="输入" stackId="1" fill={CHART_COLORS.in} radius={[0, 0, 0, 0]} isAnimationActive={!reduce} />
+          <Bar dataKey="输出" stackId="1" fill={CHART_COLORS.out} radius={[3, 3, 0, 0]} isAnimationActive={!reduce} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
   );
 }
 
-// SuccessDonut 用两段环形图展示成功/失败占比，中心是成功率。
-export function SuccessDonut({ success, fail, label, reduce }) {
-  const total = (success || 0) + (fail || 0);
-  const data = total > 0
-    ? [
-        { name: "成功", value: success || 0, color: "#10b981" },
-        { name: "失败", value: fail || 0, color: "#ef4444" },
-      ].filter((d) => d.value > 0)
-    : [];
+// CostBars：按天费用柱状图。
+export function CostBars({ data = [], height = 200, reduce = false }) {
+  const rows = data
+    .slice()
+    .reverse()
+    .map((d) => ({ date: shortDate(d.date), 费用: Number((d.cost || 0).toFixed(4)) }));
+  if (!rows.length) return <div className="chart-empty">暂无费用数据</div>;
   return (
-    <div className="cdonut small">
-      {data.length === 0 ? (
-        <div className="donut-empty small" />
-      ) : (
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
-            <Pie data={data} dataKey="value" nameKey="name" innerRadius={25} outerRadius={38} paddingAngle={2} stroke="none" isAnimationActive={!reduce} animationDuration={900}>
-              {data.map((d) => (
-                <Cell key={d.name} fill={d.color} />
-              ))}
-            </Pie>
-            <Tooltip
-              content={({ active, payload }) => {
-                if (!active || !payload || !payload.length) return null;
-                const d = payload[0].payload;
-                return (
-                  <Tip>
-                    <b>{d.name}</b>
-                    <div>{d.value} 次</div>
-                  </Tip>
-                );
-              }}
-            />
-          </PieChart>
-        </ResponsiveContainer>
-      )}
-      <div className="donut-center">
-        <div className="donut-top small">{label}</div>
-      </div>
+    <div className="chart" style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={rows} margin={{ top: 6, right: 6, left: -14, bottom: 0 }}>
+          <CartesianGrid vertical={false} stroke={GRID} />
+          <XAxis dataKey="date" tickLine={false} axisLine={false} />
+          <YAxis tickFormatter={(v) => fmtCost(v)} tickLine={false} axisLine={false} width={48} />
+          <Tooltip content={<Tip fmt={(v) => fmtCost(v)} />} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
+          <Bar dataKey="费用" fill={CHART_COLORS.in} radius={[3, 3, 0, 0]} isAnimationActive={!reduce} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+// Donut：环形占比图，data 形如 [{ name, value, color }]。
+export function Donut({ data = [], height = 180, centerValue, centerLabel, reduce = false, fmt }) {
+  const total = data.reduce((s, d) => s + (Number(d.value) || 0), 0);
+  if (!data.length || total <= 0) return <div className="chart-empty">暂无数据</div>;
+  return (
+    <div className="chart" style={{ height, position: "relative" }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <PieChart>
+          <Pie
+            data={data}
+            dataKey="value"
+            nameKey="name"
+            innerRadius="62%"
+            outerRadius="88%"
+            paddingAngle={2}
+            stroke="none"
+            isAnimationActive={!reduce}
+          >
+            {data.map((d, i) => (
+              <Cell key={d.name || i} fill={d.color || CHART_COLORS.series[i % CHART_COLORS.series.length]} />
+            ))}
+          </Pie>
+          <Tooltip content={<Tip fmt={fmt || fmtTokens} />} />
+        </PieChart>
+      </ResponsiveContainer>
+      {centerValue !== undefined ? (
+        <div className="donut-center" style={{ position: "absolute", inset: 0 }}>
+          <div className="donut-center-value">{centerValue}</div>
+          {centerLabel ? <div className="donut-center-label">{centerLabel}</div> : null}
+        </div>
+      ) : null}
     </div>
   );
 }

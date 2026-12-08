@@ -1,0 +1,65 @@
+:root {
+  /* 颜色：深黑扁平，只有语义色带饱和度 */
+  --bg: #09090b;
+  --bg-sunken: #0c0d11;
+  --panel: #15161b;
+  --panel-2: #191a20;
+  --panel-3: #1f2027;
+  --border: #26272f;
+  --border-strong: #34363f;
+  --text: #f4f4f5;
+  --text-dim: #a1a1aa;
+  --text-mute: #71717a;
+
+  --primary: #3b82f6;
+  --primary-soft: rgba(59, 130, 246, 0.14);
+  --primary-line: rgba(59, 130, 246, 0.45);
+  --success: #10b981;
+  --success-soft: rgba(16, 185, 129, 0.14);
+  --warning: #f59e0b;
+  --warning-soft: rgba(245, 158, 11, 0.14);
+  --danger: #ef4444;
+  --danger-soft: rgba(239, 68, 68, 0.14);
+  --violet: #8b5cf6;
+  --cyan: #06b6d4;
+
+  /* 平台色：跨页面保持一致 */
+  --plat-workbuddy: #3b82f6;
+  --plat-qoder: #8b5cf6;
+  --plat-trae: #10b981;
+
+  /* 间距：4 的倍数 */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  /* 圆角 */
+  --r-sm: 8px;
+  --r: 10px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+
+  /* 字体 */
+  --font: "Inter", "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 20px;
+  --fs-2xl: 26px;
+
+  /* 动效：只有三类时长，状态胶囊另见 motion.css */
+  --dur-fast: 120ms;
+  --dur: 180ms;
+  --dur-slow: 260ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --topbar-h: 52px;
+}

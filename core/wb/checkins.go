@@ -19,22 +19,64 @@ type checkinDisk struct {
 	Err         string    `json:"err,omitempty"`
 }
 
+// checkinsFile 是旧版签到文件（仅首次导入状态库时读取）。
 func (p *Pool) checkinsFile() string {
 	return filepath.Join(filepath.Dir(p.path), "wb-checkins.json")
 }
 
-func (p *Pool) loadCheckins() {
-	raw, err := os.ReadFile(p.checkinsFile())
-	if err != nil {
+// importLegacyCheckins 把旧版 wb-checkins.json 导入状态库（只做一次）。
+func (p *Pool) importLegacyCheckins() {
+	if p.st == nil {
 		return
 	}
-	var d map[string]checkinDisk
-	if json.Unmarshal(raw, &d) != nil {
+	err := p.st.ImportOnce("checkins:wb", func() error {
+		raw, err := os.ReadFile(p.checkinsFile())
+		if err != nil {
+			return nil // 没有旧数据可导
+		}
+		var d map[string]checkinDisk
+		if json.Unmarshal(raw, &d) != nil {
+			return nil
+		}
+		if len(d) == 0 {
+			return nil
+		}
+		rows := make(map[string][]byte, len(d))
+		for id, c := range d {
+			b, err := json.Marshal(c)
+			if err != nil {
+				return err
+			}
+			rows[id] = b
+		}
+		if err := p.st.SaveClaims(platformWB, rows); err != nil {
+			return err
+		}
+		p.logf("已从旧版 JSON 迁移 %d 条签到记录", len(rows))
+		return nil
+	})
+	if err != nil {
+		p.logf("导入旧版签到记录失败: %v", err)
+	}
+}
+
+func (p *Pool) loadCheckins() {
+	if p.st == nil {
+		return
+	}
+	p.importLegacyCheckins()
+	stored, err := p.st.Claims(platformWB)
+	if err != nil {
+		p.logf("读取签到记录失败: %v", err)
 		return
 	}
 	cutoff := time.Now().AddDate(0, 0, -7)
 	p.mu.Lock()
-	for id, c := range d {
+	for id, raw := range stored {
+		var c checkinDisk
+		if json.Unmarshal(raw, &c) != nil {
+			continue
+		}
 		if !c.At.IsZero() && c.At.Before(cutoff) {
 			continue
 		}
@@ -60,10 +102,13 @@ func (p *Pool) setCheckin(id string, st checkinState) {
 }
 
 func (p *Pool) saveCheckins() {
+	if p.st == nil {
+		return
+	}
 	p.mu.Lock()
-	cp := make(map[string]checkinDisk, len(p.checkins))
+	rows := make(map[string][]byte, len(p.checkins))
 	for k, v := range p.checkins {
-		cp[k] = checkinDisk{
+		raw, err := json.Marshal(checkinDisk{
 			Active:      v.active,
 			Checked:     v.checked,
 			Streak:      v.streak,
@@ -72,20 +117,15 @@ func (p *Pool) saveCheckins() {
 			Total:       v.total,
 			At:          v.at,
 			Err:         v.err,
+		})
+		if err != nil {
+			continue
 		}
+		rows[k] = raw
 	}
 	p.mu.Unlock()
-	raw, err := json.MarshalIndent(cp, "", "  ")
-	if err != nil {
-		return
-	}
-	dir := filepath.Dir(p.path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return
-	}
-	tmp := p.checkinsFile() + ".tmp"
-	if os.WriteFile(tmp, raw, 0o600) == nil {
-		_ = os.Rename(tmp, p.checkinsFile())
+	if err := p.st.SaveClaims(platformWB, rows); err != nil {
+		p.logf("保存签到记录失败: %v", err)
 	}
 }
 

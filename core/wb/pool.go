@@ -8,9 +8,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"workbuddy-pool/core/store"
 )
 
 // Pool 是多账号号池：负责选号（轮询 + 冷却 + 排除集）、每号代理出站、
@@ -19,6 +22,7 @@ import (
 type Pool struct {
 	mu      sync.Mutex
 	path    string
+	st      *store.Store
 	baseURL string
 	logf    func(string, ...any)
 
@@ -32,12 +36,21 @@ type Pool struct {
 	checkins map[string]checkinState
 }
 
-func NewPool(path, baseURL string, logf func(string, ...any)) *Pool {
+func NewPool(path, baseURL string, logf func(string, ...any), st *store.Store) *Pool {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
+	if st == nil {
+		opened, err := store.Open(filepath.Dir(path))
+		if err != nil {
+			logf("打开本地状态库失败: %v", err)
+		} else {
+			st = opened
+		}
+	}
 	return &Pool{
 		path:     path,
+		st:       st,
 		baseURL:  strings.TrimRight(baseURL, "/"),
 		logf:     logf,
 		cool:     map[string]time.Time{},
@@ -50,17 +63,14 @@ func NewPool(path, baseURL string, logf func(string, ...any)) *Pool {
 
 func (p *Pool) Path() string { return p.path }
 
-// Reload 从磁盘加载账号；accounts.json 缺失时尝试从同目录 secrets.json 迁移一个账号。
+// Reload 从本地状态库加载账号；首次启动时把旧版 accounts.json（缺失时回退
+// 同目录 secrets.json）一次性导入库，之后只读库。
 func (p *Pool) Reload() error {
-	list, err := loadAccountsFile(p.path)
+	p.importLegacyAccounts()
+	list, err := p.loadAccounts()
 	if err != nil {
-		if migrated, ok := migrateFromSecrets(filepathJoin(p.path, "secrets.json")); ok {
-			_ = saveAccountsFile(p.path, migrated)
-			list = migrated
-			p.logf("账号池：已从 secrets.json 迁移 1 个账号")
-		} else {
-			list = nil
-		}
+		p.logf("加载账号池失败: %v", err)
+		list = nil
 	}
 	p.mu.Lock()
 	p.accounts = list
@@ -87,6 +97,51 @@ func (p *Pool) Reload() error {
 	return nil
 }
 
+// importLegacyAccounts 把旧版 accounts.json / secrets.json 导入状态库（只做一次）。
+func (p *Pool) importLegacyAccounts() {
+	if p.st == nil {
+		return
+	}
+	err := p.st.ImportOnce("accounts:wb", func() error {
+		list, err := loadAccountsFile(p.path)
+		if err != nil {
+			migrated, ok := migrateFromSecrets(filepathJoin(p.path, "secrets.json"))
+			if !ok {
+				return nil // 没有旧数据可导
+			}
+			list = migrated
+			p.logf("账号池：已从 secrets.json 迁移 1 个账号")
+		}
+		if len(list) == 0 {
+			return nil
+		}
+		rows, err := accountRows(list)
+		if err != nil {
+			return err
+		}
+		if err := p.st.SaveAccounts(platformWB, rows); err != nil {
+			return err
+		}
+		p.logf("已从旧版 JSON 迁移 %d 个账号", len(list))
+		return nil
+	})
+	if err != nil {
+		p.logf("导入旧版账号失败: %v", err)
+	}
+}
+
+// loadAccounts 从状态库读取全部账号（保持入库顺序）。
+func (p *Pool) loadAccounts() ([]Account, error) {
+	if p.st == nil {
+		return nil, fmt.Errorf("本地状态库未就绪")
+	}
+	rows, err := p.st.Accounts(platformWB)
+	if err != nil {
+		return nil, err
+	}
+	return accountsFromRows(rows)
+}
+
 func filepathJoin(base, name string) string {
 	if i := strings.LastIndexAny(base, `/\`); i >= 0 {
 		return base[:i+1] + name
@@ -95,7 +150,14 @@ func filepathJoin(base, name string) string {
 }
 
 func (p *Pool) saveLocked() error {
-	return saveAccountsFile(p.path, p.accounts)
+	if p.st == nil {
+		return fmt.Errorf("本地状态库未就绪")
+	}
+	rows, err := accountRows(p.accounts)
+	if err != nil {
+		return err
+	}
+	return p.st.SaveAccounts(platformWB, rows)
 }
 
 // save 在持锁状态下无副作用地持久化（调用方已持锁时用 saveLocked）。

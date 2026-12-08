@@ -56,7 +56,7 @@ export default function ActionMenu({ label, items = [], disabled = false, primar
     setOpen(true);
   };
 
-  const cls = ["menu-btn", primary ? "primary" : "", danger ? "danger" : "", className].filter(Boolean).join(" ");
+  const cls = ["btn", primary ? "btn-primary" : "", danger ? "btn-danger" : "", className].filter(Boolean).join(" ");
 
   return (
     <>

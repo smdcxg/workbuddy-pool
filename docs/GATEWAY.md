@@ -6,7 +6,7 @@ WorkBuddyPool 在本机 `8800` 端口提供 OpenAI 兼容接口，把 WorkBuddy�
 
 ## 1. 启动与地址
 
-在「服务 → 网关与接入」或顶部状态栏点「启动网关」。默认只监听：
+在「网关 → 接入」或顶部网关胶囊点「启动」。默认只监听：
 
 ```text
 http://127.0.0.1:8800/v1
@@ -49,7 +49,7 @@ X-WorkBuddy-Model:    实际发给平台的原生模型 ID
 Provider:  OpenAI Compatible / 自定义
 Base URL:  http://127.0.0.1:8800/v1
 API Key:   任意（本机回环）
-Model:     从 GET /v1/models 或界面「统一可用模型」里选
+Model:     从 GET /v1/models 或界面「网关 → 模型」里选
 ```
 
 ### Cherry Studio / Chatbox / NextChat 等
@@ -164,7 +164,7 @@ curl http://127.0.0.1:8800/v1/chat/completions \
 
 用于把三个平台不同名的模型统一成一个客户端模型名。
 
-「系统 → 设置 → 模型映射 → 新增映射」：
+「网关 → 映射 → 新增映射」：
 
 | 列 | 含义 |
 | --- | --- |
@@ -181,13 +181,13 @@ curl http://127.0.0.1:8800/v1/chat/completions \
 - 平台策略为固定平台：**始终**走该平台，与置顶账号无关，可在同一个客户端里把不同模型分给不同平台；固定平台但该列没配原生模型会直接报 `400`，不会静默换平台；
 - 三列都没配：该映射不可用。
 
-映射保存在 `hub.json` 的 `modelAliases` 中。
+映射保存在本机状态库 `pool.db` 里（设置项 `hub`）。
 
 ## 6. 局域网访问
 
 默认只监听 `127.0.0.1:8800`。需要在手机、平板或另一台电脑上使用时：
 
-1. 「网关与接入 → 局域网访问 → 开启局域网访问」。
+1. 「网关 → 接入 → 局域网访问」打开开关。
 2. 程序改为监听 `0.0.0.0:8800`，并自动生成访问 Key（`wbk_` 开头）。
 3. 把页面显示的局域网 Base URL 和访问 Key 填到客户端。
 
@@ -201,7 +201,7 @@ curl http://127.0.0.1:8800/v1/chat/completions \
 - 未开启局域网时，非回环请求返回 `403`；
 - Key 错误或缺失返回 `401`。
 
-> 「本机请求 Key 校验」在「网关与接入 → 本机请求 Key 校验」开启，和局域网共用同一个 Key；
+> 「本机请求也校验 Key」在「网关 → 接入 → 局域网访问」卡片里开启，和局域网共用同一个 Key；
 > 开启后本机所有调用（含 Cherry Studio 等客户端）都要填这个 Key，适合防止本机其他程序盗用额度。
 
 示例：
@@ -249,11 +249,13 @@ curl http://192.168.1.20:8800/v1/chat/completions \
 
 ## 8. 运行统计
 
-总览页的「成功请求 / 失败请求 / 成功率 / 最近请求」是本次程序运行期间的累计值；停止再启动网关不会清零，退出程序后才归零。`/healthz` 也返回计数：
+`/healthz` 返回本次程序运行期间的累计计数（停止再启动网关不会清零，退出程序后才归零）：
 
 ```json
 {"ok":true,"requests":12,"errors":1,"time":"2026-01-01T12:00:00Z"}
 ```
+
+请求明细（模型、实际平台、账号、状态码、耗时、输入/输出 tokens、失败原因）保存在本机状态库，保留最近 200 条，退出程序后仍在：「今日」页看最近 8 条，「用量」页看全部并可筛选失败请求。
 
 ## 9. 无界面网关（仅 WorkBuddy）
 
@@ -263,7 +265,7 @@ curl http://192.168.1.20:8800/v1/chat/completions \
 go build -o wb-gateway ./cmd/wb-gateway
 ```
 
-把客户端生成的数据目录复制到服务器（至少包含 `accounts.json`），然后运行：
+把客户端的数据目录复制到服务器（至少包含 `pool.db`；只有旧版 `accounts.json` 时首次启动会自动导入），然后运行：
 
 ```bash
 ./wb-gateway -data /path/to/workbuddy-pool -listen 0.0.0.0:8800 -api-key "<强随机Key>"
@@ -273,10 +275,10 @@ go build -o wb-gateway ./cmd/wb-gateway
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
-| `-data` | `%APPDATA%\workbuddy-pool` 或 `WB_DATA_DIR` | 数据目录，必须存在 `accounts.json` |
+| `-data` | `%APPDATA%\workbuddy-pool` 或 `WB_DATA_DIR` | 数据目录，必须存在 `pool.db` 或 `accounts.json` |
 | `-listen` | `127.0.0.1:8800` 或 `WB_LISTEN` | 监听地址 |
 | `-api-key` | `WB_API_KEY` | 非空时鉴权：支持 `Authorization: Bearer <key>` 或 `X-Api-Key`；`/healthz` 除外 |
-| `-auto-checkin` | `false` | 强制开启每日自动领取；不传则读 `settings.json` |
+| `-auto-checkin` | `false` | 强制开启每日自动领取；不传则读状态库里的设置 |
 
 监听 `0.0.0.0` 时必须设置 `-api-key`，否则启动日志会警告。服务端部署建议见 [SERVER.md](SERVER.md)。
 

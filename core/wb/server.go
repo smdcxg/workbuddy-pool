@@ -12,18 +12,22 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"workbuddy-pool/core/store"
 )
 
 type Config struct {
 	ListenAddr   string // 默认 127.0.0.1:8799
 	SecretsPath  string // 旧的单份凭据（迁移用）
-	AccountsPath string // 号池文件，默认 %APPDATA%\wb-bridge\accounts.json
+	AccountsPath string // 旧版号池文件路径（仅首次导入状态库时读取）
 	UpstreamBase string // 默认 https://www.workbuddy.cn
 	APIKey       string // 非空时要求 Authorization: Bearer <key> 或 X-Api-Key（/healthz 除外）
 	Logf         func(format string, args ...any)
+	Store        *store.Store // 本地状态库（账号/签到/设置）；为空时按 AccountsPath 所在目录打开
 }
 
 type Status struct {
@@ -40,6 +44,7 @@ type Status struct {
 	Upstream       string           `json:"upstream"`
 	SecretsPath    string           `json:"secretsPath"`
 	AccountsPath   string           `json:"accountsPath"`
+	StorePath      string           `json:"storePath,omitempty"`
 	SecretsOK      bool             `json:"secretsOK"`
 	TokenExp       string           `json:"tokenExp,omitempty"`
 	TokenTTLDays   float64          `json:"tokenTTLDays"`
@@ -94,6 +99,13 @@ type Bridge struct {
 	lastCreditsTotal float64
 }
 
+func storePath(st *store.Store) string {
+	if st == nil {
+		return ""
+	}
+	return st.Path()
+}
+
 func New(cfg Config) *Bridge {
 	if cfg.ListenAddr == "" {
 		cfg.ListenAddr = "127.0.0.1:8799"
@@ -111,7 +123,15 @@ func New(cfg Config) *Bridge {
 		cfg.Logf = log.Printf
 	}
 	cfg.UpstreamBase = strings.TrimRight(cfg.UpstreamBase, "/")
-	pool := NewPool(cfg.AccountsPath, cfg.UpstreamBase, cfg.Logf)
+	if cfg.Store == nil {
+		st, err := store.Open(filepath.Dir(cfg.AccountsPath))
+		if err != nil {
+			cfg.Logf("打开本地状态库失败: %v", err)
+		} else {
+			cfg.Store = st
+		}
+	}
+	pool := NewPool(cfg.AccountsPath, cfg.UpstreamBase, cfg.Logf, cfg.Store)
 	if err := pool.Reload(); err != nil {
 		cfg.Logf("加载账号池失败: %v", err)
 	}
@@ -282,6 +302,7 @@ func (b *Bridge) Status() Status {
 		BaseURL:     "http://" + b.Addr() + "/v1",
 		Upstream:    b.cfg.UpstreamBase + "/v2/chat/completions",
 		SecretsPath: b.cfg.SecretsPath, AccountsPath: b.cfg.AccountsPath,
+		StorePath: storePath(b.cfg.Store),
 		Requests: reqs, RequestErrors: reqErrs, RequestsByAcct: byAcct, LastChatError: lastChatErr,
 		ModelCount: len(LoadCatalog()), AutoRefresh: true,
 		LastError: lastErr, SecretsOK: enabled > 0,

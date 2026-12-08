@@ -11,7 +11,7 @@ import (
 func newTestPool(t *testing.T) *Pool {
 	t.Helper()
 	dir := t.TempDir()
-	return NewPool(filepath.Join(dir, "accounts.json"), "https://www.workbuddy.cn", nil)
+	return NewPool(filepath.Join(dir, "accounts.json"), "https://www.workbuddy.cn", nil, testStore(t, dir))
 }
 
 func addAcc(t *testing.T, p *Pool, uid, domain, proxy string) Account {
@@ -236,10 +236,10 @@ func TestPoolPinnedSelection(t *testing.T) {
 func TestCheckinPersistsAcrossReload(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "accounts.json")
-	p := NewPool(path, "http://127.0.0.1:1", nil)
+	p := NewPool(path, "http://127.0.0.1:1", nil, testStore(t, dir))
 	p.setCheckin("w1", checkinState{active: true, checked: true, streak: 6, dailyCredit: 100, at: time.Now()})
 
-	p2 := NewPool(path, "http://127.0.0.1:1", nil)
+	p2 := NewPool(path, "http://127.0.0.1:1", nil, testStore(t, dir))
 	p2.loadCheckins()
 	p2.mu.Lock()
 	ck := p2.checkins["w1"]
@@ -249,7 +249,7 @@ func TestCheckinPersistsAcrossReload(t *testing.T) {
 	}
 
 	// 昨天的记录不算今日已签。
-	p3 := NewPool(path, "http://127.0.0.1:1", nil)
+	p3 := NewPool(path, "http://127.0.0.1:1", nil, testStore(t, dir))
 	p3.setCheckin("w1", checkinState{checked: true, at: time.Now().AddDate(0, 0, -1)})
 	if checkedToday(p3.checkins["w1"]) {
 		t.Fatal("昨天的签到不应显示为今日已签")

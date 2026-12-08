@@ -9,7 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"workbuddy-pool/core/store"
 )
+
+// platformWB 是本地状态库里 WorkBuddy 账号/签到记录所在的平台键。
+const platformWB = "wb"
 
 // Account 是号池里的一个 WorkBuddy 账号（多账号共用额度的基本单位）。
 // 与旧的「单份 secrets.json」相比，多了独立的 Proxy（每号一个出口 IP）、
@@ -132,6 +137,7 @@ func (a *Account) refreshTTLDays() float64 {
 	return 0
 }
 
+// loadAccountsFile 只读旧版 accounts.json（仅用于首次导入本地状态库）。
 func loadAccountsFile(path string) ([]Account, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -147,19 +153,31 @@ func loadAccountsFile(path string) ([]Account, error) {
 	return list, nil
 }
 
-func saveAccountsFile(path string, list []Account) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
+// accountRows 把账号列表按原顺序转成状态库的行（每行一个账号的原始 JSON）。
+func accountRows(list []Account) ([]store.Row, error) {
+	rows := make([]store.Row, 0, len(list))
+	for _, a := range list {
+		raw, err := json.Marshal(a)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, store.Row{ID: a.ID, Data: raw})
 	}
-	out, err := json.MarshalIndent(list, "", "  ")
-	if err != nil {
-		return err
+	return rows, nil
+}
+
+// accountsFromRows 把状态库的行还原成账号列表（按库内顺序）。
+func accountsFromRows(rows []store.Row) ([]Account, error) {
+	list := make([]Account, 0, len(rows))
+	for _, r := range rows {
+		var a Account
+		if err := json.Unmarshal(r.Data, &a); err != nil {
+			return nil, err
+		}
+		a.normalize()
+		list = append(list, a)
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, out, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return list, nil
 }
 
 // migrateFromSecrets 把旧的单份 secrets.json 迁成一个账号（只在 accounts 文件缺失时调用）。

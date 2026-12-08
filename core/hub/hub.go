@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"workbuddy-pool/core/qoder"
+	"workbuddy-pool/core/store"
 	"workbuddy-pool/core/trae"
 	"workbuddy-pool/core/wb"
 )
@@ -27,6 +28,7 @@ type Hub struct {
 	mu      sync.Mutex
 	dataDir string
 	path    string
+	st      *store.Store
 	wb      *wb.Bridge
 	qd      *qoder.Manager
 	tr      *trae.Manager
@@ -44,7 +46,6 @@ type Hub struct {
 	requireKey bool // 本机回环也要求访问 Key
 
 	modelPrices map[string]ModelPrice
-	records     []ChatRecord
 	usage       *usageStore
 
 	requests int64
@@ -66,19 +67,30 @@ type diskSettings struct {
 	ModelPrices        map[string]ModelPrice `json:"modelPrices,omitempty"`
 }
 
-func NewHub(dataDir string, wbBridge *wb.Bridge, qd *qoder.Manager, tr *trae.Manager, logf func(string, ...any)) *Hub {
+// settingKeyHub 是网关设置在状态库 settings 表里的键。
+const settingKeyHub = "hub"
+
+func NewHub(dataDir string, st *store.Store, wbBridge *wb.Bridge, qd *qoder.Manager, tr *trae.Manager, logf func(string, ...any)) *Hub {
 	if logf == nil {
 		logf = func(string, ...any) {}
+	}
+	if st == nil {
+		if opened, err := store.Open(dataDir); err != nil {
+			logf("打开本地状态库失败: %v", err)
+		} else {
+			st = opened
+		}
 	}
 	h := &Hub{
 		dataDir:     dataDir,
 		path:        filepath.Join(dataDir, "hub.json"),
+		st:          st,
 		wb:          wbBridge,
 		qd:          qd,
 		tr:          tr,
 		logf:        logf,
 		modelPrices: map[string]ModelPrice{},
-		usage:       newUsageStore(dataDir),
+		usage:       newUsageStore(dataDir, st),
 		client: &http.Client{Timeout: 0, Transport: &http.Transport{
 			Proxy:              nil,
 			MaxIdleConns:       64,
@@ -92,44 +104,49 @@ func NewHub(dataDir string, wbBridge *wb.Bridge, qd *qoder.Manager, tr *trae.Man
 }
 
 func (h *Hub) load() {
-	raw, err := os.ReadFile(h.path)
-	if err != nil {
+	if h.st == nil {
 		return
 	}
-	var s diskSettings
-	if json.Unmarshal(raw, &s) == nil {
-		h.active = s.ActiveAccount
-		h.aliases = s.ModelAliases
-		h.lanAccess = s.LanAccess
-		h.lanToken = strings.TrimSpace(s.LanToken)
-		h.requireKey = s.RequireKeyLoopback
-		if s.ModelPrices != nil {
-			h.modelPrices = s.ModelPrices
+	// 旧版 hub.json 只在首次启动时导入状态库，之后只读库。
+	if err := h.st.ImportOnce("settings:hub", func() error {
+		raw, err := os.ReadFile(h.path)
+		if err != nil {
+			return nil // 没有旧数据可导
 		}
+		var s diskSettings
+		if json.Unmarshal(raw, &s) != nil {
+			return nil
+		}
+		return h.st.SetSetting(settingKeyHub, s)
+	}); err != nil {
+		h.logf("导入旧版网关设置失败: %v", err)
+	}
+	var s diskSettings
+	if ok, err := h.st.SettingInto(settingKeyHub, &s); err != nil || !ok {
+		return
+	}
+	h.active = s.ActiveAccount
+	h.aliases = s.ModelAliases
+	h.lanAccess = s.LanAccess
+	h.lanToken = strings.TrimSpace(s.LanToken)
+	h.requireKey = s.RequireKeyLoopback
+	if s.ModelPrices != nil {
+		h.modelPrices = s.ModelPrices
 	}
 }
 
 func (h *Hub) saveLocked() error {
-	s := diskSettings{
+	if h.st == nil {
+		return fmt.Errorf("本地状态库未就绪")
+	}
+	return h.st.SetSetting(settingKeyHub, diskSettings{
 		ActiveAccount:      h.active,
 		ModelAliases:       h.aliases,
 		LanAccess:          h.lanAccess,
 		LanToken:           h.lanToken,
 		RequireKeyLoopback: h.requireKey,
 		ModelPrices:        h.modelPrices,
-	}
-	raw, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(h.dataDir, 0o700); err != nil {
-		return err
-	}
-	tmp := h.path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, h.path)
+	})
 }
 
 // ApplyActive 把持久化的置顶账号应用到对应平台。
@@ -609,9 +626,32 @@ func (h *Hub) SetModelPrices(prices map[string]ModelPrice) error {
 
 // RecentRequests 返回最近请求记录（最新在前）。
 func (h *Hub) RecentRequests() []ChatRecord {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return append([]ChatRecord(nil), h.records...)
+	if h.st == nil {
+		return nil
+	}
+	list, err := h.st.RecentRequests(recordsMax)
+	if err != nil {
+		return nil
+	}
+	out := make([]ChatRecord, 0, len(list))
+	for _, r := range list {
+		out = append(out, ChatRecord{
+			At:         r.At.Format("01-02 15:04:05"),
+			Model:      r.Model,
+			Native:     r.Native,
+			Platform:   r.Platform,
+			Account:    r.Account,
+			Status:     r.Status,
+			DurationMs: r.DurationMs,
+			Prompt:     r.Prompt,
+			Completion: r.Completion,
+			Total:      r.Total,
+			Estimated:  r.Estimated,
+			Stream:     r.Stream,
+			Err:        r.Err,
+		})
+	}
+	return out
 }
 
 // Usage 返回最近 days 天的用量与费用估算。
@@ -620,18 +660,29 @@ func (h *Hub) Usage(days int) []UsageDay {
 	return h.usage.View(prices, days)
 }
 
-func (h *Hub) addRecord(rec ChatRecord) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.records = append([]ChatRecord{rec}, h.records...)
-	if len(h.records) > recordsMax {
-		h.records = h.records[:recordsMax]
+func (h *Hub) addRecord(rec ChatRecord, at time.Time) {
+	if h.st == nil {
+		return
 	}
+	_ = h.st.AddRequest(store.Request{
+		At:         at,
+		Model:      rec.Model,
+		Native:     rec.Native,
+		Platform:   rec.Platform,
+		Account:    rec.Account,
+		Status:     rec.Status,
+		DurationMs: rec.DurationMs,
+		Prompt:     rec.Prompt,
+		Completion: rec.Completion,
+		Total:      rec.Total,
+		Estimated:  rec.Estimated,
+		Stream:     rec.Stream,
+		Err:        rec.Err,
+	}, recordsMax)
 }
 
 func (h *Hub) addUsage(platform, model string, tu tokenUsage) {
 	h.usage.Add(platform, model, tu, time.Now())
-	h.usage.Flush(false)
 }
 
 // LanURLs 返回本机所有可用的局域网 Base URL。
@@ -812,7 +863,6 @@ func (h *Hub) Stop(ctx context.Context) error {
 	if h.tr != nil {
 		_ = h.tr.StopGateway(ctx)
 	}
-	h.usage.Flush(true)
 	return nil
 }
 
@@ -901,7 +951,7 @@ func (h *Hub) handleChat(w http.ResponseWriter, r *http.Request) {
 		rec.Err = msg
 		rec.DurationMs = time.Since(started).Milliseconds()
 		rec.At = time.Now().Format("01-02 15:04:05")
-		h.addRecord(rec)
+		h.addRecord(rec, time.Now())
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
 	if err != nil {
@@ -1006,7 +1056,7 @@ func (h *Hub) handleChat(w http.ResponseWriter, r *http.Request) {
 		rec.Err = fmt.Sprintf("%s HTTP %d", platform, resp.StatusCode)
 		h.record(false, rec.Err)
 	}
-	h.addRecord(rec)
+	h.addRecord(rec, time.Now())
 }
 
 func shortID(id string) string {

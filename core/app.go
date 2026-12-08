@@ -17,6 +17,7 @@ import (
 
 	"workbuddy-pool/core/hub"
 	"workbuddy-pool/core/qoder"
+	"workbuddy-pool/core/store"
 	"workbuddy-pool/core/trae"
 	"workbuddy-pool/core/wb"
 )
@@ -39,6 +40,7 @@ type LogEntry struct {
 type App struct {
 	ctx     context.Context
 	dataDir string
+	st      *store.Store
 	wb      *wb.Bridge
 	qd      *qoder.Manager
 	tr      *trae.Manager
@@ -61,22 +63,28 @@ type App struct {
 func NewApp() *App {
 	dataDir := filepath.Join(os.Getenv("APPDATA"), "workbuddy-pool")
 	a := &App{dataDir: dataDir}
+	if st, err := store.Open(dataDir); err != nil {
+		a.log("error", "打开本地状态库失败: "+err.Error())
+	} else {
+		a.st = st
+	}
 	a.wb = wb.New(wb.Config{
 		ListenAddr:   "127.0.0.1:0",
 		SecretsPath:  wb.DefaultSecretsPath(),
 		AccountsPath: filepath.Join(dataDir, "accounts.json"),
 		UpstreamBase: "https://www.workbuddy.cn",
+		Store:        a.st,
 		Logf: func(format string, args ...any) {
 			a.log("info", fmt.Sprintf(format, args...))
 		},
 	})
 	a.qd, _ = qoder.NewManager(dataDir, func(format string, args ...any) {
 		a.log("info", fmt.Sprintf(format, args...))
-	})
+	}, a.st)
 	a.tr, _ = trae.NewManager(dataDir, func(format string, args ...any) {
 		a.log("info", fmt.Sprintf(format, args...))
-	})
-	a.hub = hub.NewHub(dataDir, a.wb, a.qd, a.tr, func(format string, args ...any) {
+	}, a.st)
+	a.hub = hub.NewHub(dataDir, a.st, a.wb, a.qd, a.tr, func(format string, args ...any) {
 		a.log("info", fmt.Sprintf(format, args...))
 	})
 	a.loadUISettings()
@@ -176,6 +184,9 @@ func (a *App) Shutdown(ctx context.Context) {
 		wctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		_ = a.hub.Stop(wctx)
 		cancel()
+	}
+	if a.st != nil {
+		_ = a.st.Close()
 	}
 }
 
