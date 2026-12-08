@@ -1353,3 +1353,130 @@ table.grid thead th { background: #101116 !important; }
   box-shadow: 0 0 18px rgba(16,185,129,.14), 0 0 26px rgba(59,130,246,.10) !important;
   animation: gwSpin 10s linear infinite !important;
 }
+
+/* 网关胶囊：明显的整块绿蓝渐变 + 悬停上浮发光 */
+.status-pill { transition: transform .18s ease, box-shadow .22s ease, filter .22s ease, border-color .22s ease; }
+.status-pill:hover { transform: translateY(-1px) !important; }
+.status-pill.gw-toggle,
+.status-pill.gw-toggle.stop {
+  background:
+    radial-gradient(120% 180% at 8% 0%, rgba(16,185,129,.38), transparent 62%),
+    conic-gradient(from var(--gw-angle),
+      rgba(16,185,129,.62), rgba(59,130,246,.52) 45%, rgba(16,185,129,.62) 75%) !important;
+  border-color: rgba(255,255,255,.12) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 0 18px rgba(16,185,129,.18) !important;
+  animation: gwSpin 8s linear infinite !important;
+}
+.status-pill.gw-toggle:hover,
+.status-pill.gw-toggle.stop:hover {
+  filter: brightness(1.16) saturate(1.12) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 0 26px rgba(16,185,129,.35), 0 0 34px rgba(59,130,246,.28) !important;
+}
+.status-pill.live:hover {
+  filter: brightness(1.08) !important;
+  box-shadow: 0 0 18px rgba(59,130,246,.30), 0 0 26px rgba(16,185,129,.18) !important;
+}
+.status-pill.gw-toggle.start:hover { filter: brightness(1.06) !important; }
+
+/* 网关胶囊：彩虹多色渐变 + 可见描边（覆盖蓝绿版本） */
+.status-pill.gw-toggle,
+.status-pill.gw-toggle.stop {
+  background:
+    linear-gradient(rgba(9,9,11,.30), rgba(9,9,11,.30)),
+    conic-gradient(from var(--gw-angle),
+      rgba(59,130,246,.85), rgba(139,92,246,.82) 20%, rgba(236,72,153,.78) 40%,
+      rgba(245,158,11,.78) 60%, rgba(16,185,129,.82) 80%, rgba(59,130,246,.85)) !important;
+  border: 1px solid rgba(255,255,255,.38) !important;
+  color: #fff !important;
+  text-shadow: 0 1px 2px rgba(0,0,0,.35);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 0 20px rgba(139,92,246,.28) !important;
+  animation: gwSpin 8s linear infinite !important;
+}
+.status-pill.gw-toggle:hover,
+.status-pill.gw-toggle.stop:hover {
+  filter: brightness(1.15) saturate(1.12) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 0 26px rgba(236,72,153,.35), 0 0 34px rgba(59,130,246,.3) !important;
+}
+.status-pill.gw-toggle .pulse-bars i { background: #fff; }
+
+/* 自动领取胶囊：彩色旋转描边 */
+.status-pill.live {
+  background:
+    linear-gradient(#15161b, #15161b) padding-box,
+    conic-gradient(from var(--pill-angle),
+      #3b82f6, #8b5cf6, #ec4899, #f59e0b, #10b981, #3b82f6) border-box !important;
+  border: 1px solid transparent !important;
+  animation: pillBorderSpin 8s linear infinite !important;
+}
+
+/* 更炫的状态特效：彗星扫光 + 变色光晕 */
+.status-pill.gw-toggle { overflow: hidden; }
+.pill-shine { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.pill-shine::before {
+  content: ""; position: absolute; top: -60%; bottom: -60%; width: 42%;
+  background: linear-gradient(100deg, transparent, rgba(255,255,255,.45), transparent);
+  transform: translateX(-160%) rotate(8deg);
+  animation: pillSweep 4.6s ease-in-out infinite;
+}
+@keyframes pillSweep {
+  0%, 52% { transform: translateX(-160%) rotate(8deg); opacity: 0; }
+  60% { opacity: .9; }
+  88%, 100% { transform: translateX(420%) rotate(8deg); opacity: 0; }
+}
+.status-pill.gw-toggle.live::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  animation: gwHalo 3.8s ease-in-out infinite;
+}
+@keyframes gwHalo {
+  0%, 100% { box-shadow: 0 0 12px 2px rgba(16,185,129,.35); }
+  33% { box-shadow: 0 0 16px 3px rgba(59,130,246,.42); }
+  66% { box-shadow: 0 0 18px 3px rgba(236,72,153,.40); }
+}
+/* 自动领取：保留彩色描边，叠加变色光晕 */
+.status-pill.live::before {
+  display: block !important;
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background: transparent !important;
+  padding: 0 !important;
+  -webkit-mask: none !important; mask: none !important;
+  animation: liveHalo 4s ease-in-out infinite !important;
+  pointer-events: none;
+}
+@keyframes liveHalo {
+  0%, 100% { box-shadow: 0 0 10px 2px rgba(16,185,129,.30); }
+  33% { box-shadow: 0 0 14px 3px rgba(59,130,246,.34); }
+  66% { box-shadow: 0 0 16px 3px rgba(236,72,153,.32); }
+}
+
+/* 极光冷色渐变（替换彩虹配色） */
+.status-pill.gw-toggle,
+.status-pill.gw-toggle.stop {
+  background:
+    linear-gradient(rgba(9,9,11,.32), rgba(9,9,11,.32)),
+    conic-gradient(from var(--gw-angle),
+      rgba(59,130,246,.82), rgba(99,102,241,.80) 22%, rgba(139,92,246,.80) 44%,
+      rgba(6,182,212,.80) 66%, rgba(16,185,129,.82) 84%, rgba(59,130,246,.82)) !important;
+  border-color: rgba(255,255,255,.28) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 0 18px rgba(99,102,241,.26) !important;
+}
+.status-pill.gw-toggle:hover,
+.status-pill.gw-toggle.stop:hover {
+  filter: brightness(1.15) saturate(1.08) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.26), 0 0 26px rgba(99,102,241,.38), 0 0 34px rgba(6,182,212,.28) !important;
+}
+.status-pill.live {
+  background:
+    linear-gradient(#15161b, #15161b) padding-box,
+    conic-gradient(from var(--pill-angle),
+      #3b82f6, #6366f1, #8b5cf6, #06b6d4, #10b981, #3b82f6) border-box !important;
+}
+@keyframes gwHalo {
+  0%, 100% { box-shadow: 0 0 12px 2px rgba(59,130,246,.36); }
+  33% { box-shadow: 0 0 16px 3px rgba(139,92,246,.38); }
+  66% { box-shadow: 0 0 18px 3px rgba(6,182,212,.36); }
+}
+@keyframes liveHalo {
+  0%, 100% { box-shadow: 0 0 10px 2px rgba(16,185,129,.30); }
+  33% { box-shadow: 0 0 14px 3px rgba(59,130,246,.34); }
+  66% { box-shadow: 0 0 16px 3px rgba(139,92,246,.32); }
+}

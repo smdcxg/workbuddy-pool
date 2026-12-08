@@ -175,13 +175,20 @@ export default function App() {
               onClick={toggleGateway}
               title={(st.running ? "点击停止本地网关 · " : "点击启动本地网关 · ") + (st.addr || "127.0.0.1:8800")}
             >
-              <span className={"dot " + (st.running ? "on" : "off")} />
+              {st.running ? (
+                <>
+                  <span className="pill-shine" aria-hidden="true" />
+                  <span className="pulse-bars" aria-hidden="true"><i /><i /><i /></span>
+                </>
+              ) : (
+                <span className="dot off" />
+              )}
               <span>{st.running ? "网关运行中" : "网关未启动"}</span>
               <span className="gw-action">{gwBusy ? "…" : st.running ? "停止" : "启动"}</span>
             </button>
           )}
           {st && (
-            <span className="status-pill" title={st.autoCheckin ? "每日自动领取已开启" : "每日自动领取未开启"}>
+            <span className={"status-pill" + (st.autoCheckin ? " live" : "")} title={st.autoCheckin ? "每日自动领取已开启" : "每日自动领取未开启"}>
               <span className={"dot " + (st.autoCheckin ? "on" : "off")} />
               {st.autoCheckin ? "自动领取开" : "自动领取关"}
             </span>
