@@ -79,6 +79,7 @@ type claimState struct {
 	At     time.Time `json:"at"`
 	Result string    `json:"result"`
 	Amount int       `json:"amount"`
+	Streak int       `json:"streak,omitempty"` // 本机记录的连续签到天数（接口不返回）
 }
 
 type CreditSummary struct {

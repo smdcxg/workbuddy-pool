@@ -910,7 +910,7 @@ table.grid tbody tr:hover { background: rgba(255,255,255,.03); }
 .donut-sub { font-size: 10px; color: var(--text-dim); }
 .ov-legend { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
 .ov-legend-row { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--text-dim); min-width: 0; white-space: nowrap; }
-.ov-legend-name { color: var(--text); }
+.ov-legend-name { color: var(--text); overflow: hidden; text-overflow: ellipsis; }
 .dot-square { width: 8px; height: 8px; border-radius: 2px; flex: none; }
 .ov-mini-stats { display: flex; gap: 10px; margin-bottom: 8px; }
 .ov-mini-stats > div { min-width: 0; }

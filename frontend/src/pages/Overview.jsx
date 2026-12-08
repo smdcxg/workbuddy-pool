@@ -169,10 +169,9 @@ export default function Overview({ st, logs, refresh, notify, go }) {
             />
             <div className="ov-legend">
               {platformStats.map((p) => (
-                <div className="ov-legend-row" key={p.platform}>
+                <div className="ov-legend-row" key={p.platform} title={`${p.label}：已启用 ${p.enabled} / 共 ${p.total} 个账号`}>
                   <span className="dot-square" style={{ background: PLATFORM_COLORS[p.platform] }} />
                   <span className="ov-legend-name">{p.label}</span>
-                  <span title={`已启用 ${p.enabled} / 共 ${p.total}`}>{p.enabled}/{p.total}</span>
                   <span className="spacer" />
                   <span className="mono"><AnimatedNumber value={p.known ? p.credits : null} format={fmtCredit} placeholder="—" /></span>
                 </div>
@@ -449,7 +448,10 @@ function AccountPanel({ a, current, reqs, onPick, pickBusy }) {
       ) : null}
 
       <div className="acct-foot">
-        <span className={"tag " + (a.todayCheckedIn ? "blue" : "yellow")}>
+        <span
+          className={"tag " + (a.todayCheckedIn ? "blue" : "yellow")}
+          title={a.todayCheckedIn ? "连续签到天数（Trae/Qoder 为本机记录）" : undefined}
+        >
           {a.todayCheckedIn ? `已签到${a.streakDays > 0 ? ` · ${a.streakDays}天` : ""}` : "未签到"}
         </span>
         <span>{a.proxy ? "独立代理出口" : "直连"}</span>

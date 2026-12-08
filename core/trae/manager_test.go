@@ -80,3 +80,40 @@ func TestClaimStatePersistsAcrossRestart(t *testing.T) {
 		t.Fatal("超过 7 天的签到记录应被清理")
 	}
 }
+
+func TestLocalStreakTracksConsecutiveDays(t *testing.T) {
+	m, err := NewManager(t.TempDir(), nil)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	y := time.Now().AddDate(0, 0, -1)
+	m.mu.Lock()
+	m.claims["s1"] = claimState{At: y, Result: "replayed", Streak: 4}
+	m.mu.Unlock()
+	m.setClaim("s1", "replayed", 0)
+	m.mu.Lock()
+	got := m.claims["s1"].Streak
+	m.mu.Unlock()
+	if got != 5 {
+		t.Fatalf("连续签到天数 = %d, want 5", got)
+	}
+	m.setClaim("s1", "replayed", 0)
+	m.mu.Lock()
+	got = m.claims["s1"].Streak
+	m.mu.Unlock()
+	if got != 5 {
+		t.Fatalf("同日重复领取不应增加天数，got %d", got)
+	}
+
+	// 断签后重新从 1 开始。
+	m.mu.Lock()
+	m.claims["s2"] = claimState{At: time.Now().AddDate(0, 0, -3), Streak: 9}
+	m.mu.Unlock()
+	m.setClaim("s2", "replayed", 0)
+	m.mu.Lock()
+	got = m.claims["s2"].Streak
+	m.mu.Unlock()
+	if got != 1 {
+		t.Fatalf("断签后应从 1 开始，got %d", got)
+	}
+}

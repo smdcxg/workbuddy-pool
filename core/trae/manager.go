@@ -399,6 +399,9 @@ func (m *Manager) viewLocked(a Account) wb.AccountView {
 	if ck, ok := m.claims[a.ID]; ok && !ck.At.IsZero() {
 		v.CheckinAt = ck.At.Format(time.RFC3339)
 		v.TodayCheckedIn = sameDay(ck.At, time.Now()) && (ck.Result == "ok" || ck.Result == "replayed")
+		if v.TodayCheckedIn {
+			v.StreakDays = ck.Streak
+		}
 		v.DailyCredit = ck.Amount
 	}
 	if until, ok := m.cooling[a.ID]; ok {

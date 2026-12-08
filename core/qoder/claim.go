@@ -411,15 +411,24 @@ func (m *Manager) ClaimAll(ctx context.Context) ClaimSummary {
 }
 
 func (m *Manager) setClaim(id, result string, amount int) {
+	now := time.Now()
 	m.mu.Lock()
 	prev := m.claims[id]
-	if prev.At.IsZero() || !sameDay(prev.At, time.Now()) {
+	if prev.At.IsZero() || !sameDay(prev.At, now) {
+		if !prev.At.IsZero() && sameDay(prev.At, now.AddDate(0, 0, -1)) {
+			prev.Streak++
+		} else {
+			prev.Streak = 1
+		}
 		prev.Amount = 0
+	}
+	if prev.Streak == 0 {
+		prev.Streak = 1
 	}
 	if result == "ok" {
 		prev.Amount += amount
 	}
-	prev.At = time.Now()
+	prev.At = now
 	prev.Result = result
 	m.claims[id] = prev
 	m.mu.Unlock()
@@ -449,6 +458,9 @@ func (m *Manager) loadClaims() {
 	for id, ck := range d.Claims {
 		if ck.At.IsZero() || ck.At.Before(cutoff) {
 			continue
+		}
+		if sameDay(ck.At, time.Now()) && ck.Streak == 0 {
+			ck.Streak = 1
 		}
 		m.claims[id] = ck
 	}
