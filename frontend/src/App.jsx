@@ -160,7 +160,6 @@ export default function App() {
               disabled={gwBusy}
               title="启动 / 停止统一网关"
             >
-              {running ? <span className="pill-shine" aria-hidden="true" /> : null}
               <span className="pulse-bars" aria-hidden="true">
                 <i />
                 <i />
