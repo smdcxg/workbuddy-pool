@@ -3,15 +3,7 @@ import { useApp } from "../lib/app-context.js";
 import { Api } from "../lib/wails.js";
 import { Stagger, StaggerItem, useReducedMotion } from "../lib/motion.jsx";
 import AnimatedNumber from "../components/AnimatedNumber.jsx";
-import {
-  AccountCredits,
-  CHART_COLORS,
-  ChartLegend,
-  Donut,
-  ModelBars,
-  RequestsTrend,
-  TokensTrend,
-} from "../components/charts.jsx";
+import { CHART_COLORS, ChartLegend, Donut, ModelBars, RequestsTrend, TokensTrend } from "../components/charts.jsx";
 import { fmtCost, fmtCredit, fmtTokens, fmtWhen, shortId } from "../lib/format.js";
 
 const PLAT_LABEL = { workbuddy: "WorkBuddy", qoder: "Qoder", trae: "Trae CN" };
@@ -22,8 +14,10 @@ const RANGES = [
 ];
 
 const clip = (s, n = 16) => (!s ? "" : s.length > n ? s.slice(0, n) + "…" : s);
+const clockOf = (s) => String(s || "").split(" ").pop();
 
 const acctName = (a) => a.nickname || shortId(a.userId || a.id, 12);
+const acctColor = (a) => CHART_COLORS[a.platform] || CHART_COLORS.series[0];
 const acctKnown = (a) => a.credits >= 0;
 const acctHasUsed = (a) => a.quotaUsed > 0 || a.quotaTotal > 0;
 const acctLeft = (a) => (a.credits > 0 ? a.credits : 0);
@@ -36,6 +30,10 @@ const acctPct = (a) => {
   const total = acctUsed(a) + acctLeft(a);
   return total > 0 ? Math.round((acctLeft(a) / total) * 100) : 0;
 };
+const acctRing = (a) => [
+  { name: "已用", value: acctUsed(a), color: CHART_COLORS.used },
+  { name: "可用", value: acctLeft(a), color: acctColor(a) },
+];
 
 function platTag(platform) {
   return (
@@ -136,17 +134,13 @@ export default function Overview() {
       }));
   }, [usage]);
 
-  const accountRows = useMemo(
+  const tokenMix = useMemo(
     () =>
-      accounts
-        .filter((a) => !a.invalid && (a.credits > 0 || a.quotaUsed > 0))
-        .map((a) => ({
-          name: clip(acctName(a), 16),
-          used: acctUsed(a),
-          left: acctLeft(a),
-          color: CHART_COLORS[a.platform] || CHART_COLORS.series[0],
-        })),
-    [accounts]
+      [
+        { name: "输入", value: totals.prompt, color: CHART_COLORS.in },
+        { name: "输出", value: totals.completion, color: CHART_COLORS.out },
+      ].filter((d) => d.value > 0),
+    [totals]
   );
 
   const reqMix = useMemo(() => {
@@ -162,6 +156,8 @@ export default function Overview() {
       ].filter((d) => d.value > 0),
     };
   }, [recent]);
+
+  const avgTokens = totals.requests ? Math.round(totals.total / totals.requests) : 0;
 
   const refreshCredits = async () => {
     if (busy) return;
@@ -311,24 +307,31 @@ export default function Overview() {
                     {checkinTag(current)}
                     <span className="tag tag-primary">当前</span>
                   </div>
-                  <div className="acct-nums">
-                    <div className="acct-num">
-                      <span className="acct-num-label">已用积分</span>
-                      <span className="acct-num-value">{acctUsedText(current)}</span>
+                  <div className="acct-body">
+                    <div className="acct-ring">
+                      <Donut
+                        data={acctRing(current)}
+                        height={128}
+                        reduce={reduce}
+                        centerValue={acctKnown(current) && acctHasUsed(current) ? acctPct(current) + "%" : "—"}
+                        centerLabel="可用"
+                        fmt={fmtCredit}
+                      />
                     </div>
-                    <div className="acct-num">
-                      <span className="acct-num-label">可用积分</span>
-                      <span className="acct-num-value">{acctLeftText(current)}</span>
+                    <div className="stat-row">
+                      <div className="stat">
+                        <span className="stat-label">已用积分</span>
+                        <span className="stat-value">{acctUsedText(current)}</span>
+                      </div>
+                      <div className="stat">
+                        <span className="stat-label">可用积分</span>
+                        <span className="stat-value">{acctLeftText(current)}</span>
+                      </div>
+                      <div className="stat">
+                        <span className="stat-label">本周期总量</span>
+                        <span className="stat-value">{fmtCredit(acctUsed(current) + acctLeft(current))}</span>
+                      </div>
                     </div>
-                    <div className="acct-num">
-                      <span className="acct-num-label">剩余比例</span>
-                      <span className="acct-num-value">
-                        {acctKnown(current) && acctHasUsed(current) ? acctPct(current) + "%" : "—"}
-                      </span>
-                    </div>
-                  </div>
-                  <div className={"bar" + (acctPct(current) < 15 ? " danger" : acctPct(current) < 35 ? " warn" : "")}>
-                    <i style={{ width: acctPct(current) + "%" }} />
                   </div>
                 </div>
               ) : (
@@ -347,23 +350,33 @@ export default function Overview() {
                     disabled={!!switching}
                     title="点击切换为当前账号"
                   >
-                    {platTag(a.platform)}
-                    <span className="grow truncate">
-                      <span className="acct-name truncate">{acctName(a)}</span>
-                      <span className="mute" style={{ fontSize: "var(--fs-xs)" }}>
-                        {" "}
-                        {a.plan || "—"}
-                        {a.streakDays ? ` · 连续 ${a.streakDays} 天` : ""}
+                    <span className="acct-line">
+                      {platTag(a.platform)}
+                      <span className="grow truncate">
+                        <span className="acct-name truncate">{acctName(a)}</span>
+                        <span className="mute" style={{ fontSize: "var(--fs-xs)" }}>
+                          {" "}
+                          {a.plan || "—"}
+                          {a.streakDays ? ` · 连续 ${a.streakDays} 天` : ""}
+                        </span>
                       </span>
+                      {checkinTag(a)}
+                      <span className="acct-mini">
+                        已用 <b>{acctUsedText(a)}</b>
+                      </span>
+                      <span className="acct-mini">
+                        可用 <b>{acctLeftText(a)}</b>
+                      </span>
+                      <span className="acct-switch">{switching === a.id ? "切换中…" : "切换"}</span>
                     </span>
-                    {checkinTag(a)}
-                    <span className="acct-mini">
-                      已用 <b>{acctUsedText(a)}</b>
+                    <span className="acct-bar">
+                      {acctKnown(a) && acctHasUsed(a) ? (
+                        <>
+                          <i className="used" style={{ width: 100 - acctPct(a) + "%" }} />
+                          <i style={{ width: acctPct(a) + "%", background: acctColor(a) }} />
+                        </>
+                      ) : null}
                     </span>
-                    <span className="acct-mini">
-                      可用 <b>{acctLeftText(a)}</b>
-                    </span>
-                    <span className="acct-switch">{switching === a.id ? "切换中…" : "切换"}</span>
                   </button>
                 ))}
               </div>
@@ -377,10 +390,13 @@ export default function Overview() {
               <div className="card-title">请求状态</div>
               <div className="card-sub">最近 {recent.length} 条记录</div>
             </div>
+            <button className="btn btn-ghost btn-sm" onClick={() => go("usage")}>
+              更多
+            </button>
           </div>
           <Donut
             data={reqMix.data}
-            height={180}
+            height={150}
             reduce={reduce}
             centerValue={recent.length ? `${reqMix.rate}%` : "—"}
             centerLabel="成功率"
@@ -392,38 +408,99 @@ export default function Overview() {
               { label: "失败", color: CHART_COLORS.err, value: reqMix.err },
             ]}
           />
+          <div className="feed">
+            <div className="feed-head">
+              <span>最新请求</span>
+              <span className="mute">时间 · 模型 · tokens</span>
+            </div>
+            {recent.length === 0 ? (
+              <div className="mute" style={{ padding: "6px" }}>
+                还没有请求记录
+              </div>
+            ) : (
+              recent.map((r, i) => (
+                <div className="feed-row" key={r.at + "|" + i} title={r.error || r.model}>
+                  <span className="feed-at">{clockOf(r.at)}</span>
+                  <span className="feed-model truncate">{r.model}</span>
+                  <span className="feed-tok">
+                    {r.totalTokens ? fmtTokens(r.totalTokens) + (r.estimated ? " ≈" : "") : "—"}
+                  </span>
+                  {statusTag(r)}
+                </div>
+              ))
+            )}
+          </div>
         </div>
       </div>
 
-      <div className="card">
-        <div className="card-head">
-          <div>
-            <div className="card-title">Token 趋势</div>
-            <div className="card-sub">近 {days} 天 · 按天堆叠</div>
+      <div className="grid grid-sidebar">
+        <div className="card">
+          <div className="card-head">
+            <div>
+              <div className="card-title">Token 趋势</div>
+              <div className="card-sub">近 {days} 天 · 按天堆叠</div>
+            </div>
+            <div className="seg">
+              {RANGES.map(([n, label]) => (
+                <button
+                  key={n}
+                  type="button"
+                  className={"seg-item" + (days === n ? " on" : "")}
+                  onClick={() => setDays(n)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="seg">
-            {RANGES.map(([n, label]) => (
-              <button
-                key={n}
-                type="button"
-                className={"seg-item" + (days === n ? " on" : "")}
-                onClick={() => setDays(n)}
-              >
-                {label}
-              </button>
-            ))}
+          <TokensTrend data={usage} height={220} reduce={reduce} />
+          <ChartLegend
+            items={[
+              { label: "输入", color: CHART_COLORS.in, value: fmtTokens(totals.prompt) },
+              { label: "输出", color: CHART_COLORS.out, value: fmtTokens(totals.completion) },
+            ]}
+          />
+        </div>
+
+        <div className="card">
+          <div className="card-head">
+            <div>
+              <div className="card-title">Token 用量</div>
+              <div className="card-sub">近 {days} 天 · 输入 / 输出占比</div>
+            </div>
+          </div>
+          <Donut
+            data={tokenMix}
+            height={150}
+            reduce={reduce}
+            centerValue={fmtTokens(totals.total)}
+            centerLabel="总 token"
+            fmt={fmtTokens}
+          />
+          <ChartLegend
+            items={[
+              { label: "输入", color: CHART_COLORS.in, value: fmtTokens(totals.prompt) },
+              { label: "输出", color: CHART_COLORS.out, value: fmtTokens(totals.completion) },
+            ]}
+          />
+          <div className="stat-row" style={{ marginTop: "var(--sp-3)" }}>
+            <div className="stat">
+              <span className="stat-label">今日</span>
+              <span className="stat-value">{fmtTokens(today?.totalTokens || 0)}</span>
+            </div>
+            <div className="stat">
+              <span className="stat-label">平均每次</span>
+              <span className="stat-value">{fmtTokens(avgTokens)}</span>
+            </div>
+            <div className="stat">
+              <span className="stat-label">请求数</span>
+              <span className="stat-value">{totals.requests}</span>
+            </div>
           </div>
         </div>
-        <TokensTrend data={usage} height={220} reduce={reduce} />
-        <ChartLegend
-          items={[
-            { label: "输入", color: CHART_COLORS.in, value: fmtTokens(totals.prompt) },
-            { label: "输出", color: CHART_COLORS.out, value: fmtTokens(totals.completion) },
-          ]}
-        />
       </div>
 
-      <div className="grid grid-2">
+      <div className="grid grid-3">
         <div className="card">
           <div className="card-head">
             <div>
@@ -441,11 +518,9 @@ export default function Overview() {
               <div className="card-sub">近 {days} 天 · 请求次数</div>
             </div>
           </div>
-          <RequestsTrend data={usage} height={220} reduce={reduce} />
+          <RequestsTrend data={usage} height={200} reduce={reduce} />
         </div>
-      </div>
 
-      <div className="grid grid-2">
         <div className="card">
           <div className="card-head">
             <div>
@@ -462,25 +537,6 @@ export default function Overview() {
             fmt={fmtTokens}
           />
           <ChartLegend items={byPlatform.map((d) => ({ label: d.name, color: d.color, value: fmtTokens(d.value) }))} />
-        </div>
-
-        <div className="card">
-          <div className="card-head">
-            <div>
-              <div className="card-title">账号积分</div>
-              <div className="card-sub">本周期已用与剩余</div>
-            </div>
-            <button className="btn btn-ghost btn-sm" onClick={() => go("accounts")}>
-              管理账号
-            </button>
-          </div>
-          <AccountCredits data={accountRows} reduce={reduce} />
-          <ChartLegend
-            items={[
-              { label: "已用", color: CHART_COLORS.used },
-              { label: "剩余", color: CHART_COLORS.in },
-            ]}
-          />
         </div>
       </div>
 

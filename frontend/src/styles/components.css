@@ -817,25 +817,39 @@ table.grid th.num {
   font-weight: 600;
 }
 
-.acct-nums {
+.acct-body {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+.acct-ring {
+  flex: 0 0 132px;
+  width: 132px;
+}
+
+/* 小统计块 */
+.stat-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--sp-3);
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
-.acct-num {
+.stat {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.acct-num-label {
+.stat-label {
   color: var(--text-dim);
   font-size: var(--fs-xs);
 }
 
-.acct-num-value {
+.stat-value {
   font-size: var(--fs-xl);
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -850,8 +864,8 @@ table.grid th.num {
 
 .acct-row {
   display: flex;
-  align-items: center;
-  gap: var(--sp-3);
+  flex-direction: column;
+  gap: 7px;
   width: 100%;
   padding: 9px 12px;
   border: 1px solid transparent;
@@ -872,9 +886,36 @@ table.grid th.num {
   cursor: default;
 }
 
+.acct-line {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  min-width: 0;
+}
+
+.acct-bar {
+  display: flex;
+  width: 100%;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: #26272f;
+  overflow: hidden;
+}
+
+.acct-bar > i {
+  display: block;
+  height: 100%;
+  transition: width var(--dur-slow) var(--ease);
+}
+
+.acct-bar > i.used {
+  background: rgba(255, 255, 255, 0.16);
+}
+
 .acct-mini {
   flex: 0 0 auto;
-  min-width: 96px;
+  min-width: 92px;
   color: var(--text-dim);
   font-size: var(--fs-sm);
   text-align: right;
@@ -897,6 +938,59 @@ table.grid th.num {
 
 .acct-row:hover:not(:disabled) .acct-switch {
   color: var(--primary);
+}
+
+/* 最新请求滚动列表 */
+.feed {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+  max-height: 196px;
+  overflow-y: auto;
+}
+
+.feed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: 0 6px 4px;
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+}
+
+.feed-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: var(--fs-sm);
+}
+
+.feed-row:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.feed-at {
+  flex: 0 0 auto;
+  color: var(--text-mute);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+}
+
+.feed-model {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.feed-tok {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
 }
 
 /* 代码片段 */

@@ -14,7 +14,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { fmtCost, fmtCredit, fmtTokens } from "../lib/format.js";
+import { fmtCost, fmtTokens } from "../lib/format.js";
 
 export const CHART_COLORS = {
   in: "#3b82f6",
@@ -191,32 +191,6 @@ export function Donut({ data = [], height = 180, centerValue, centerLabel, reduc
           {centerLabel ? <div className="donut-center-label">{centerLabel}</div> : null}
         </div>
       ) : null}
-    </div>
-  );
-}
-
-// AccountCredits：每个账号一条横向堆叠条（已用 + 剩余），一眼看出消耗进度。
-// data 形如 [{ name, used, left, color }]。
-export function AccountCredits({ data = [], reduce = false }) {
-  const rows = data.map((d) => ({ name: d.name, 已用: d.used || 0, 剩余: d.left || 0, color: d.color }));
-  if (!rows.length) return <div className="chart-empty">暂无积分数据</div>;
-  const height = Math.max(160, rows.length * 42 + 28);
-  return (
-    <div className="chart" style={{ height }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={rows} layout="vertical" margin={{ top: 4, right: 16, left: 0, bottom: 0 }} barSize={14}>
-          <CartesianGrid horizontal={false} stroke={GRID} />
-          <XAxis type="number" tickFormatter={fmtCredit} tickLine={false} axisLine={false} />
-          <YAxis type="category" dataKey="name" width={136} tickLine={false} axisLine={false} />
-          <Tooltip content={<Tip fmt={fmtCredit} />} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
-          <Bar dataKey="已用" stackId="a" fill={CHART_COLORS.used} isAnimationActive={!reduce} />
-          <Bar dataKey="剩余" stackId="a" radius={[0, 3, 3, 0]} isAnimationActive={!reduce}>
-            {rows.map((d, i) => (
-              <Cell key={d.name || i} fill={d.color || CHART_COLORS.series[i % CHART_COLORS.series.length]} />
-            ))}
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
     </div>
   );
 }
