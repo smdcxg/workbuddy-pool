@@ -1267,3 +1267,8 @@ table.grid thead th { background: #101116 !important; }
 }
 .kv input[type="checkbox"]:checked { background: #3b82f6; border-color: #3b82f6; }
 .kv input[type="checkbox"]:checked::after { left: 18px; }
+
+/* 顶栏下拉：点击展开，透明遮罩点击关闭，按钮与菜单之间加桥接区 */
+.nav-backdrop { position: fixed; inset: 0; z-index: 15; background: transparent; }
+.tnav-wrap { z-index: 21; }
+.tnav-menu::before { content: ""; position: absolute; top: -8px; left: 0; right: 0; height: 8px; }

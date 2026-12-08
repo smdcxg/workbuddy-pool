@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Api, onEvent, waitForRuntime, desktopNotify } from "./lib/wails.js";
 import { fmtCredit } from "./lib/format.js";
-import { motion, AnimatePresence, useReducedMotion, pageVariants, pageVariantsReduced, EASE } from "./lib/motion.jsx";
+import { motion, AnimatePresence, EASE } from "./lib/motion.jsx";
 import Overview from "./pages/Overview.jsx";
 import Accounts from "./pages/Accounts.jsx";
 import Import from "./pages/Import.jsx";
@@ -52,8 +52,6 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [fatal, setFatal] = useState("");
   const [gwBusy, setGwBusy] = useState(false);
-  const reduceMotion = useReducedMotion();
-  const pv = reduceMotion ? pageVariantsReduced : pageVariants;
 
   const refresh = useCallback(async () => {
     try {
@@ -134,7 +132,7 @@ export default function App() {
           <span className="brand-name">统一号池</span>
           <span className="brand-sub">WorkBuddy · Qoder · Trae</span>
         </div>
-        <nav className="topnav" onMouseLeave={() => setOpenNav("")}>
+        <nav className="topnav">
           {NAV.map((g) => {
             const activeGroup = g.items.some((it) => it.id === page);
             if (g.items.length === 1) {
@@ -145,7 +143,7 @@ export default function App() {
               );
             }
             return (
-              <div key={g.id} className="tnav-wrap" onMouseEnter={() => setOpenNav(g.id)}>
+              <div key={g.id} className="tnav-wrap">
                 <button
                   className={"tnav" + (activeGroup ? " active" : "")}
                   onClick={() => setOpenNav(openNav === g.id ? "" : g.id)}
@@ -196,23 +194,22 @@ export default function App() {
           )}
         </div>
       </header>
+      {openNav ? <div className="nav-backdrop" onClick={() => setOpenNav("")} /> : null}
 
       <main className="content">
           {!st ? (
             <div className="empty">加载中…</div>
           ) : (
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div key={page} variants={pv} initial="initial" animate="animate" exit="exit">
-                {page === "overview" && <Overview st={st} logs={logList} refresh={refresh} notify={notify} go={setPage} />}
-                {page === "accounts" && <Accounts st={st} refresh={refresh} notify={notify} />}
-                {page === "capture" && <Capture st={st} refresh={refresh} notify={notify} go={setPage} />}
-                {page === "import" && <Import refresh={refresh} notify={notify} go={setPage} />}
-                {page === "gateway" && <Gateway st={st} refresh={refresh} notify={notify} />}
-                {page === "credits" && <Credits st={st} refresh={refresh} notify={notify} />}
-                {page === "settings" && <Settings st={st} refresh={refresh} notify={notify} />}
-                {page === "logs" && <Logs logs={logList} notify={notify} />}
-              </motion.div>
-            </AnimatePresence>
+            <div key={page}>
+              {page === "overview" && <Overview st={st} logs={logList} refresh={refresh} notify={notify} go={setPage} />}
+              {page === "accounts" && <Accounts st={st} refresh={refresh} notify={notify} />}
+              {page === "capture" && <Capture st={st} refresh={refresh} notify={notify} go={setPage} />}
+              {page === "import" && <Import refresh={refresh} notify={notify} go={setPage} />}
+              {page === "gateway" && <Gateway st={st} refresh={refresh} notify={notify} />}
+              {page === "credits" && <Credits st={st} refresh={refresh} notify={notify} />}
+              {page === "settings" && <Settings st={st} refresh={refresh} notify={notify} />}
+              {page === "logs" && <Logs logs={logList} notify={notify} />}
+            </div>
           )}
       </main>
 
