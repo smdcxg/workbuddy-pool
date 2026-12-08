@@ -265,138 +265,110 @@ export default function Overview() {
         </StaggerItem>
       </Stagger>
 
-      <div className="card">
-        <div className="card-head">
-          <div>
-            <div className="card-title">当前账号</div>
-            <div className="card-sub">网关按当前账号所属平台选模型；点下面任意账号即可切换</div>
-          </div>
-          {current ? (
-            <button
-              className="btn btn-ghost btn-sm"
-              onClick={() => setActive("", "")}
-              disabled={!!switching}
-              title="取消固定，恢复按平台自动轮询"
-            >
-              恢复自动轮询
-            </button>
-          ) : (
-            <span className="tag">自动轮询</span>
-          )}
-        </div>
-
-        {accounts.length === 0 ? (
-          <div className="empty">
-            <div className="empty-title">号池还是空的</div>
-            <div>到「账号」页导入本机登录或粘贴导入</div>
-            <button className="btn btn-primary btn-sm" onClick={() => go("accounts")}>
-              去添加账号
-            </button>
-          </div>
-        ) : (
-          <div className="acct">
-            {current ? (
-              <div className="acct-current">
-                <div className="acct-top">
-                  {platTag(current.platform)}
-                  <div className="grow truncate">
-                    <div className="acct-name truncate">{acctName(current)}</div>
-                    <div className="mute" style={{ fontSize: "var(--fs-xs)" }}>
-                      {current.plan || "—"}
-                      {current.streakDays ? ` · 连续 ${current.streakDays} 天` : ""}
-                      {current.coolingSeconds > 0 ? ` · 冷却 ${current.coolingSeconds}s` : ""}
-                    </div>
-                  </div>
-                  {checkinTag(current)}
-                  <span className="tag tag-primary">当前</span>
-                </div>
-                <div className="acct-nums">
-                  <div className="acct-num">
-                    <span className="acct-num-label">已用积分</span>
-                    <span className="acct-num-value">{acctUsedText(current)}</span>
-                  </div>
-                  <div className="acct-num">
-                    <span className="acct-num-label">可用积分</span>
-                    <span className="acct-num-value">{acctLeftText(current)}</span>
-                  </div>
-                  <div className="acct-num">
-                    <span className="acct-num-label">剩余比例</span>
-                    <span className="acct-num-value">
-                      {acctKnown(current) && acctHasUsed(current) ? acctPct(current) + "%" : "—"}
-                    </span>
-                  </div>
-                </div>
-                <div className={"bar" + (acctPct(current) < 15 ? " danger" : acctPct(current) < 35 ? " warn" : "")}>
-                  <i style={{ width: acctPct(current) + "%" }} />
-                </div>
-              </div>
-            ) : (
-              <div className="notice notice-info">
-                当前没有固定账号，网关按平台可用性自动轮询。点下面任意账号即可固定使用它。
-              </div>
-            )}
-
-            <div className="acct-list">
-              {others.map((a) => (
-                <button
-                  type="button"
-                  className="acct-row"
-                  key={a.id}
-                  onClick={() => setActive(a.id, acctName(a))}
-                  disabled={!!switching}
-                  title="点击切换为当前账号"
-                >
-                  {platTag(a.platform)}
-                  <span className="grow truncate">
-                    <span className="acct-name truncate">{acctName(a)}</span>
-                    <span className="mute" style={{ fontSize: "var(--fs-xs)" }}>
-                      {" "}
-                      {a.plan || "—"}
-                      {a.streakDays ? ` · 连续 ${a.streakDays} 天` : ""}
-                    </span>
-                  </span>
-                  {checkinTag(a)}
-                  <span className="acct-mini">
-                    已用 <b>{acctUsedText(a)}</b>
-                  </span>
-                  <span className="acct-mini">
-                    可用 <b>{acctLeftText(a)}</b>
-                  </span>
-                  <span className="acct-switch">{switching === a.id ? "切换中…" : "切换"}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
       <div className="grid grid-sidebar">
         <div className="card">
           <div className="card-head">
             <div>
-              <div className="card-title">Token 趋势</div>
-              <div className="card-sub">近 {days} 天 · 按天堆叠</div>
+              <div className="card-title">当前账号</div>
+              <div className="card-sub">网关按当前账号所属平台选模型；点下面任意账号即可切换</div>
             </div>
-            <div className="seg">
-              {RANGES.map(([n, label]) => (
-                <button
-                  key={n}
-                  type="button"
-                  className={"seg-item" + (days === n ? " on" : "")}
-                  onClick={() => setDays(n)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            {current ? (
+              <button
+                className="btn btn-ghost btn-sm"
+                onClick={() => setActive("", "")}
+                disabled={!!switching}
+                title="取消固定，恢复按平台自动轮询"
+              >
+                恢复自动轮询
+              </button>
+            ) : (
+              <span className="tag">自动轮询</span>
+            )}
           </div>
-          <TokensTrend data={usage} height={220} reduce={reduce} />
-          <ChartLegend
-            items={[
-              { label: "输入", color: CHART_COLORS.in, value: fmtTokens(totals.prompt) },
-              { label: "输出", color: CHART_COLORS.out, value: fmtTokens(totals.completion) },
-            ]}
-          />
+
+          {accounts.length === 0 ? (
+            <div className="empty">
+              <div className="empty-title">号池还是空的</div>
+              <div>到「账号」页导入本机登录或粘贴导入</div>
+              <button className="btn btn-primary btn-sm" onClick={() => go("accounts")}>
+                去添加账号
+              </button>
+            </div>
+          ) : (
+            <div className="acct">
+              {current ? (
+                <div className="acct-current">
+                  <div className="acct-top">
+                    {platTag(current.platform)}
+                    <div className="grow truncate">
+                      <div className="acct-name truncate">{acctName(current)}</div>
+                      <div className="mute" style={{ fontSize: "var(--fs-xs)" }}>
+                        {current.plan || "—"}
+                        {current.streakDays ? ` · 连续 ${current.streakDays} 天` : ""}
+                        {current.coolingSeconds > 0 ? ` · 冷却 ${current.coolingSeconds}s` : ""}
+                      </div>
+                    </div>
+                    {checkinTag(current)}
+                    <span className="tag tag-primary">当前</span>
+                  </div>
+                  <div className="acct-nums">
+                    <div className="acct-num">
+                      <span className="acct-num-label">已用积分</span>
+                      <span className="acct-num-value">{acctUsedText(current)}</span>
+                    </div>
+                    <div className="acct-num">
+                      <span className="acct-num-label">可用积分</span>
+                      <span className="acct-num-value">{acctLeftText(current)}</span>
+                    </div>
+                    <div className="acct-num">
+                      <span className="acct-num-label">剩余比例</span>
+                      <span className="acct-num-value">
+                        {acctKnown(current) && acctHasUsed(current) ? acctPct(current) + "%" : "—"}
+                      </span>
+                    </div>
+                  </div>
+                  <div className={"bar" + (acctPct(current) < 15 ? " danger" : acctPct(current) < 35 ? " warn" : "")}>
+                    <i style={{ width: acctPct(current) + "%" }} />
+                  </div>
+                </div>
+              ) : (
+                <div className="notice notice-info">
+                  当前没有固定账号，网关按平台可用性自动轮询。点下面任意账号即可固定使用它。
+                </div>
+              )}
+
+              <div className="acct-list">
+                {others.map((a) => (
+                  <button
+                    type="button"
+                    className="acct-row"
+                    key={a.id}
+                    onClick={() => setActive(a.id, acctName(a))}
+                    disabled={!!switching}
+                    title="点击切换为当前账号"
+                  >
+                    {platTag(a.platform)}
+                    <span className="grow truncate">
+                      <span className="acct-name truncate">{acctName(a)}</span>
+                      <span className="mute" style={{ fontSize: "var(--fs-xs)" }}>
+                        {" "}
+                        {a.plan || "—"}
+                        {a.streakDays ? ` · 连续 ${a.streakDays} 天` : ""}
+                      </span>
+                    </span>
+                    {checkinTag(a)}
+                    <span className="acct-mini">
+                      已用 <b>{acctUsedText(a)}</b>
+                    </span>
+                    <span className="acct-mini">
+                      可用 <b>{acctLeftText(a)}</b>
+                    </span>
+                    <span className="acct-switch">{switching === a.id ? "切换中…" : "切换"}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="card">
@@ -421,6 +393,34 @@ export default function Overview() {
             ]}
           />
         </div>
+      </div>
+
+      <div className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Token 趋势</div>
+            <div className="card-sub">近 {days} 天 · 按天堆叠</div>
+          </div>
+          <div className="seg">
+            {RANGES.map(([n, label]) => (
+              <button
+                key={n}
+                type="button"
+                className={"seg-item" + (days === n ? " on" : "")}
+                onClick={() => setDays(n)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <TokensTrend data={usage} height={220} reduce={reduce} />
+        <ChartLegend
+          items={[
+            { label: "输入", color: CHART_COLORS.in, value: fmtTokens(totals.prompt) },
+            { label: "输出", color: CHART_COLORS.out, value: fmtTokens(totals.completion) },
+          ]}
+        />
       </div>
 
       <div className="grid grid-2">
