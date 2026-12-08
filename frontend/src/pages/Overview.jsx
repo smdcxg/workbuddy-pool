@@ -23,6 +23,20 @@ const RANGES = [
 
 const clip = (s, n = 16) => (!s ? "" : s.length > n ? s.slice(0, n) + "…" : s);
 
+const acctName = (a) => a.nickname || shortId(a.userId || a.id, 12);
+const acctKnown = (a) => a.credits >= 0;
+const acctHasUsed = (a) => a.quotaUsed > 0 || a.quotaTotal > 0;
+const acctLeft = (a) => (a.credits > 0 ? a.credits : 0);
+const acctUsed = (a) =>
+  a.quotaUsed > 0 ? a.quotaUsed : a.quotaTotal > 0 ? Math.max(0, a.quotaTotal - acctLeft(a)) : 0;
+const acctLeftText = (a) => (acctKnown(a) ? fmtCredit(acctLeft(a)) : "—");
+const acctUsedText = (a) => (acctHasUsed(a) ? fmtCredit(acctUsed(a)) : "—");
+const acctPct = (a) => {
+  if (!acctKnown(a) || !acctHasUsed(a)) return 0;
+  const total = acctUsed(a) + acctLeft(a);
+  return total > 0 ? Math.round((acctLeft(a) / total) * 100) : 0;
+};
+
 function platTag(platform) {
   return (
     <span className={"plat-tag plat-" + platform}>
@@ -39,6 +53,11 @@ function statusTag(r) {
   return <span className="tag tag-danger">{r.status || "—"}</span>;
 }
 
+function checkinTag(a) {
+  if (a.invalid) return <span className="tag tag-danger">凭据失效</span>;
+  return a.todayCheckedIn ? <span className="tag tag-success">已签到</span> : <span className="tag">未签到</span>;
+}
+
 export default function Overview() {
   const { st, refresh, go, notify } = useApp();
   const reduce = useReducedMotion();
@@ -46,6 +65,7 @@ export default function Overview() {
   const [usage, setUsage] = useState([]);
   const [recent, setRecent] = useState([]);
   const [busy, setBusy] = useState("");
+  const [switching, setSwitching] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -67,6 +87,8 @@ export default function Overview() {
   const accounts = st?.accounts || [];
   const checked = accounts.filter((a) => a.todayCheckedIn).length;
   const invalid = accounts.filter((a) => a.invalid).length;
+  const current = accounts.find((a) => a.active) || null;
+  const others = accounts.filter((a) => !a.active);
 
   const totals = useMemo(() => {
     const t = { requests: 0, prompt: 0, completion: 0, total: 0, cost: 0, estimated: false };
@@ -118,16 +140,12 @@ export default function Overview() {
     () =>
       accounts
         .filter((a) => !a.invalid && (a.credits > 0 || a.quotaUsed > 0))
-        .map((a) => {
-          const left = a.credits > 0 ? a.credits : 0;
-          const used = a.quotaUsed > 0 ? a.quotaUsed : Math.max(0, (a.quotaTotal || 0) - left);
-          return {
-            name: clip(a.nickname || shortId(a.userId || a.id, 12), 16),
-            used,
-            left,
-            color: CHART_COLORS[a.platform] || CHART_COLORS.series[0],
-          };
-        }),
+        .map((a) => ({
+          name: clip(acctName(a), 16),
+          used: acctUsed(a),
+          left: acctLeft(a),
+          color: CHART_COLORS[a.platform] || CHART_COLORS.series[0],
+        })),
     [accounts]
   );
 
@@ -181,12 +199,16 @@ export default function Overview() {
   };
 
   const setActive = async (id, name) => {
+    if (switching) return;
+    setSwitching(id || "auto");
     try {
       await Api.WorkBuddySetActiveAccount(id);
       await refresh();
-      notify(id ? `已固定使用 ${name}` : "已恢复自动轮询", "success");
+      notify(id ? `已切换到 ${name}` : "已恢复自动轮询", "success");
     } catch (e) {
-      notify("设置当前账号失败：" + (e?.message || e), "error");
+      notify("切换账号失败：" + (e?.message || e), "error");
+    } finally {
+      setSwitching("");
     }
   };
 
@@ -243,6 +265,111 @@ export default function Overview() {
         </StaggerItem>
       </Stagger>
 
+      <div className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">当前账号</div>
+            <div className="card-sub">网关按当前账号所属平台选模型；点下面任意账号即可切换</div>
+          </div>
+          {current ? (
+            <button
+              className="btn btn-ghost btn-sm"
+              onClick={() => setActive("", "")}
+              disabled={!!switching}
+              title="取消固定，恢复按平台自动轮询"
+            >
+              恢复自动轮询
+            </button>
+          ) : (
+            <span className="tag">自动轮询</span>
+          )}
+        </div>
+
+        {accounts.length === 0 ? (
+          <div className="empty">
+            <div className="empty-title">号池还是空的</div>
+            <div>到「账号」页导入本机登录或粘贴导入</div>
+            <button className="btn btn-primary btn-sm" onClick={() => go("accounts")}>
+              去添加账号
+            </button>
+          </div>
+        ) : (
+          <div className="acct">
+            {current ? (
+              <div className="acct-current">
+                <div className="acct-top">
+                  {platTag(current.platform)}
+                  <div className="grow truncate">
+                    <div className="acct-name truncate">{acctName(current)}</div>
+                    <div className="mute" style={{ fontSize: "var(--fs-xs)" }}>
+                      {current.plan || "—"}
+                      {current.streakDays ? ` · 连续 ${current.streakDays} 天` : ""}
+                      {current.coolingSeconds > 0 ? ` · 冷却 ${current.coolingSeconds}s` : ""}
+                    </div>
+                  </div>
+                  {checkinTag(current)}
+                  <span className="tag tag-primary">当前</span>
+                </div>
+                <div className="acct-nums">
+                  <div className="acct-num">
+                    <span className="acct-num-label">已用积分</span>
+                    <span className="acct-num-value">{acctUsedText(current)}</span>
+                  </div>
+                  <div className="acct-num">
+                    <span className="acct-num-label">可用积分</span>
+                    <span className="acct-num-value">{acctLeftText(current)}</span>
+                  </div>
+                  <div className="acct-num">
+                    <span className="acct-num-label">剩余比例</span>
+                    <span className="acct-num-value">
+                      {acctKnown(current) && acctHasUsed(current) ? acctPct(current) + "%" : "—"}
+                    </span>
+                  </div>
+                </div>
+                <div className={"bar" + (acctPct(current) < 15 ? " danger" : acctPct(current) < 35 ? " warn" : "")}>
+                  <i style={{ width: acctPct(current) + "%" }} />
+                </div>
+              </div>
+            ) : (
+              <div className="notice notice-info">
+                当前没有固定账号，网关按平台可用性自动轮询。点下面任意账号即可固定使用它。
+              </div>
+            )}
+
+            <div className="acct-list">
+              {others.map((a) => (
+                <button
+                  type="button"
+                  className="acct-row"
+                  key={a.id}
+                  onClick={() => setActive(a.id, acctName(a))}
+                  disabled={!!switching}
+                  title="点击切换为当前账号"
+                >
+                  {platTag(a.platform)}
+                  <span className="grow truncate">
+                    <span className="acct-name truncate">{acctName(a)}</span>
+                    <span className="mute" style={{ fontSize: "var(--fs-xs)" }}>
+                      {" "}
+                      {a.plan || "—"}
+                      {a.streakDays ? ` · 连续 ${a.streakDays} 天` : ""}
+                    </span>
+                  </span>
+                  {checkinTag(a)}
+                  <span className="acct-mini">
+                    已用 <b>{acctUsedText(a)}</b>
+                  </span>
+                  <span className="acct-mini">
+                    可用 <b>{acctLeftText(a)}</b>
+                  </span>
+                  <span className="acct-switch">{switching === a.id ? "切换中…" : "切换"}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
       <div className="grid grid-sidebar">
         <div className="card">
           <div className="card-head">
@@ -268,45 +395,6 @@ export default function Overview() {
             items={[
               { label: "输入", color: CHART_COLORS.in, value: fmtTokens(totals.prompt) },
               { label: "输出", color: CHART_COLORS.out, value: fmtTokens(totals.completion) },
-            ]}
-          />
-        </div>
-
-        <div className="card">
-          <div className="card-head">
-            <div>
-              <div className="card-title">平台占比</div>
-              <div className="card-sub">近 {days} 天 · 按 token 总量</div>
-            </div>
-          </div>
-          <Donut
-            data={byPlatform}
-            height={180}
-            reduce={reduce}
-            centerValue={fmtTokens(totals.total)}
-            centerLabel="总 token"
-            fmt={fmtTokens}
-          />
-          <ChartLegend items={byPlatform.map((d) => ({ label: d.name, color: d.color, value: fmtTokens(d.value) }))} />
-        </div>
-      </div>
-
-      <div className="grid grid-sidebar">
-        <div className="card">
-          <div className="card-head">
-            <div>
-              <div className="card-title">账号积分</div>
-              <div className="card-sub">本周期已用与剩余</div>
-            </div>
-            <button className="btn btn-ghost btn-sm" onClick={() => go("accounts")}>
-              管理账号
-            </button>
-          </div>
-          <AccountCredits data={accountRows} reduce={reduce} />
-          <ChartLegend
-            items={[
-              { label: "已用", color: CHART_COLORS.used },
-              { label: "剩余", color: CHART_COLORS.in },
             ]}
           />
         </div>
@@ -357,58 +445,93 @@ export default function Overview() {
         </div>
       </div>
 
-      <div className="grid grid-sidebar">
-        <div className="card flush">
+      <div className="grid grid-2">
+        <div className="card">
           <div className="card-head">
             <div>
-              <div className="card-title">签到与账号</div>
-              <div className="card-sub">各账号签到状态与剩余积分</div>
+              <div className="card-title">平台占比</div>
+              <div className="card-sub">近 {days} 天 · 按 token 总量</div>
+            </div>
+          </div>
+          <Donut
+            data={byPlatform}
+            height={180}
+            reduce={reduce}
+            centerValue={fmtTokens(totals.total)}
+            centerLabel="总 token"
+            fmt={fmtTokens}
+          />
+          <ChartLegend items={byPlatform.map((d) => ({ label: d.name, color: d.color, value: fmtTokens(d.value) }))} />
+        </div>
+
+        <div className="card">
+          <div className="card-head">
+            <div>
+              <div className="card-title">账号积分</div>
+              <div className="card-sub">本周期已用与剩余</div>
             </div>
             <button className="btn btn-ghost btn-sm" onClick={() => go("accounts")}>
               管理账号
             </button>
           </div>
-          {accounts.length === 0 ? (
+          <AccountCredits data={accountRows} reduce={reduce} />
+          <ChartLegend
+            items={[
+              { label: "已用", color: CHART_COLORS.used },
+              { label: "剩余", color: CHART_COLORS.in },
+            ]}
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-sidebar">
+        <div className="card flush">
+          <div className="card-head">
+            <div>
+              <div className="card-title">最近请求</div>
+              <div className="card-sub">最近 {Math.min(recent.length, 8)} 条</div>
+            </div>
+            <button className="btn btn-ghost btn-sm" onClick={() => go("usage")}>
+              查看全部
+            </button>
+          </div>
+          {recent.length === 0 ? (
             <div className="empty">
-              <div className="empty-title">号池还是空的</div>
-              <div>到「账号」页导入本机登录或粘贴导入</div>
-              <button className="btn btn-primary btn-sm" onClick={() => go("accounts")}>
-                去添加账号
-              </button>
+              <div className="empty-title">还没有请求记录</div>
+              <div>把客户端指向网关地址后即可看到</div>
             </div>
           ) : (
-            <div>
-              {accounts.map((a) => (
-                <div className="list-row" key={a.id}>
-                  {platTag(a.platform)}
-                  <div className="grow truncate">
-                    <div className="truncate">{a.nickname || shortId(a.userId || a.id)}</div>
-                    <div className="mute" style={{ fontSize: "var(--fs-xs)" }}>
-                      {a.plan || "—"}
-                      {a.streakDays ? ` · 连续 ${a.streakDays} 天` : ""}
-                    </div>
-                  </div>
-                  {a.invalid ? (
-                    <span className="tag tag-danger">凭据失效</span>
-                  ) : a.todayCheckedIn ? (
-                    <span className="tag tag-success">已签到</span>
-                  ) : (
-                    <span className="tag">未签到</span>
-                  )}
-                  <span className="mono nowrap">{fmtCredit(a.credits)}</span>
-                  {a.active ? (
-                    <span className="tag tag-primary">当前</span>
-                  ) : (
-                    <button
-                      className="btn btn-ghost btn-sm"
-                      title="固定使用该账号"
-                      onClick={() => setActive(a.id, a.nickname || shortId(a.id))}
-                    >
-                      设为当前
-                    </button>
-                  )}
-                </div>
-              ))}
+            <div className="table-wrap">
+              <table className="grid">
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>模型</th>
+                    <th>平台</th>
+                    <th>账号</th>
+                    <th>状态</th>
+                    <th className="num">tokens</th>
+                    <th className="num">耗时</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recent.slice(0, 8).map((r, i) => (
+                    <tr key={r.at + "|" + i}>
+                      <td className="nowrap mute">{r.at}</td>
+                      <td className="truncate" style={{ maxWidth: 180 }} title={r.model}>
+                        {r.model}
+                      </td>
+                      <td>{r.platform ? platTag(r.platform) : <span className="mute">—</span>}</td>
+                      <td className="nowrap mute">{r.account || "—"}</td>
+                      <td title={r.error || ""}>{statusTag(r)}</td>
+                      <td className="num">
+                        {r.totalTokens ? fmtTokens(r.totalTokens) + (r.estimated ? " ≈" : "") : "—"}
+                      </td>
+                      <td className="num mute">{r.durationMs ? `${r.durationMs}ms` : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -443,57 +566,6 @@ export default function Overview() {
             </div>
           ) : null}
         </div>
-      </div>
-
-      <div className="card flush">
-        <div className="card-head">
-          <div>
-            <div className="card-title">最近请求</div>
-            <div className="card-sub">最近 {Math.min(recent.length, 8)} 条</div>
-          </div>
-          <button className="btn btn-ghost btn-sm" onClick={() => go("usage")}>
-            查看全部
-          </button>
-        </div>
-        {recent.length === 0 ? (
-          <div className="empty">
-            <div className="empty-title">还没有请求记录</div>
-            <div>把客户端指向网关地址后即可看到</div>
-          </div>
-        ) : (
-          <div className="table-wrap">
-            <table className="grid">
-              <thead>
-                <tr>
-                  <th>时间</th>
-                  <th>模型</th>
-                  <th>平台</th>
-                  <th>账号</th>
-                  <th>状态</th>
-                  <th className="num">tokens</th>
-                  <th className="num">耗时</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recent.slice(0, 8).map((r, i) => (
-                  <tr key={r.at + "|" + i}>
-                    <td className="nowrap mute">{r.at}</td>
-                    <td className="truncate" style={{ maxWidth: 180 }} title={r.model}>
-                      {r.model}
-                    </td>
-                    <td>{r.platform ? platTag(r.platform) : <span className="mute">—</span>}</td>
-                    <td className="nowrap mute">{r.account || "—"}</td>
-                    <td title={r.error || ""}>{statusTag(r)}</td>
-                    <td className="num">
-                      {r.totalTokens ? fmtTokens(r.totalTokens) + (r.estimated ? " ≈" : "") : "—"}
-                    </td>
-                    <td className="num mute">{r.durationMs ? `${r.durationMs}ms` : "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
       </div>
     </div>
   );
