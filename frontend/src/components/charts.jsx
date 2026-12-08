@@ -8,7 +8,7 @@ import {
 } from "recharts";
 import { fmtCredit, fmtTokens, fmtCost } from "../lib/format.js";
 
-const PLATFORM_COLORS = { WorkBuddy: "#4f8cff", Qoder: "#34d399", "Trae CN": "#fbbf24" };
+const PLATFORM_COLORS = { WorkBuddy: "#3b82f6", Qoder: "#10b981", "Trae CN": "#f59e0b" };
 
 function Tip({ children }) {
   return <div className="chart-tip">{children}</div>;
@@ -100,8 +100,8 @@ export function UsageBars({ data, reduce, height = 96 }) {
             );
           }}
         />
-        <Bar dataKey="input" name="输入" stackId="t" fill="#4f8cff" radius={[0, 0, 3, 3]} isAnimationActive={!reduce} animationDuration={750} />
-        <Bar dataKey="output" name="输出" stackId="t" fill="#34d399" radius={[3, 3, 0, 0]} isAnimationActive={!reduce} animationDuration={750} />
+        <Bar dataKey="input" name="输入" stackId="t" fill="#3b82f6" radius={[0, 0, 3, 3]} isAnimationActive={!reduce} animationDuration={750} />
+        <Bar dataKey="output" name="输出" stackId="t" fill="#10b981" radius={[3, 3, 0, 0]} isAnimationActive={!reduce} animationDuration={750} />
       </BarChart>
     </ResponsiveContainer>
   );
@@ -109,7 +109,7 @@ export function UsageBars({ data, reduce, height = 96 }) {
 
 export function SuccessGauge({ pct, success, fail, label, reduce }) {
   const value = Math.max(0, Math.min(100, pct || 0));
-  const color = value >= 80 ? "#34d399" : value >= 50 ? "#fbbf24" : "#f87171";
+  const color = value >= 80 ? "#10b981" : value >= 50 ? "#f59e0b" : "#ef4444";
   return (
     <div className="gauge">
       <ResponsiveContainer width="100%" height="100%">
@@ -119,7 +119,7 @@ export function SuccessGauge({ pct, success, fail, label, reduce }) {
             dataKey="value"
             cornerRadius={10}
             fill={color}
-            background={{ fill: "rgba(255,255,255,.08)" }}
+            background={{ fill: "#26272f" }}
             isAnimationActive={!reduce}
             animationDuration={900}
           />
@@ -148,8 +148,8 @@ export function TokensTrend({ data, reduce }) {
       <AreaChart data={data} margin={{ top: 4, right: 2, left: 2, bottom: 0 }}>
         <defs>
           <linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#4f8cff" stopOpacity={0.45} />
-            <stop offset="100%" stopColor="#4f8cff" stopOpacity={0.02} />
+            <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.35} />
+            <stop offset="100%" stopColor="#3b82f6" stopOpacity={0.02} />
           </linearGradient>
         </defs>
         <Tooltip
@@ -171,13 +171,13 @@ export function TokensTrend({ data, reduce }) {
         <Area
           type="monotone"
           dataKey="total"
-          stroke="#6ea2ff"
+          stroke="#60a5fa"
           strokeWidth={2}
           fill="url(#trendFill)"
           isAnimationActive={!reduce}
           animationDuration={900}
           dot={false}
-          activeDot={{ r: 4, strokeWidth: 0, fill: "#34d399" }}
+          activeDot={{ r: 4, strokeWidth: 0, fill: "#10b981" }}
         />
       </AreaChart>
     </ResponsiveContainer>
@@ -189,8 +189,8 @@ export function SuccessDonut({ success, fail, label, reduce }) {
   const total = (success || 0) + (fail || 0);
   const data = total > 0
     ? [
-        { name: "成功", value: success || 0, color: "#34d399" },
-        { name: "失败", value: fail || 0, color: "#f87171" },
+        { name: "成功", value: success || 0, color: "#10b981" },
+        { name: "失败", value: fail || 0, color: "#ef4444" },
       ].filter((d) => d.value > 0)
     : [];
   return (

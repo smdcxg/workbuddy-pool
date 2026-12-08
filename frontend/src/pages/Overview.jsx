@@ -6,7 +6,7 @@ import { Modal } from "../components/ovcharts.jsx";
 import { CreditsDonut, UsageBars, TokensTrend, SuccessDonut } from "../components/charts.jsx";
 import AnimatedNumber from "../components/AnimatedNumber.jsx";
 
-const PLATFORM_COLORS = { workbuddy: "#4f8cff", qoder: "#34d399", trae: "#fbbf24" };
+const PLATFORM_COLORS = { workbuddy: "#3b82f6", qoder: "#10b981", trae: "#f59e0b" };
 
 export default function Overview({ st, logs, refresh, notify, go }) {
   const [creditsBusy, setCreditsBusy] = useState(false);
@@ -186,26 +186,10 @@ export default function Overview({ st, logs, refresh, notify, go }) {
             <span className="spacer" />
             <button style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setModal("usage")}>用量明细</button>
           </div>
-          <AnimatePresence mode="wait" initial={false}>
-            {usage.length === 0 ? (
-              <motion.div
-                key="empty"
-                className="field-note"
-                style={{ margin: "auto 0" }}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-              >
-                还没有 token 用量记录，成功请求后按天累计。
-              </motion.div>
-            ) : (
-              <motion.div
-                key="data"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.3 }}
-              >
+          {usage.length === 0 ? (
+            <div className="field-note" style={{ margin: "auto 0" }}>还没有 token 用量记录，成功请求后按天累计。</div>
+          ) : (
+            <div>
                 <div className="ov-mini-stats">
                   <div><div className="n"><AnimatedNumber value={usage[0].requests} /></div><div className="l">今日请求</div></div>
                   <div><div className="n">{usage[0].estimated ? "≈" : ""}<AnimatedNumber value={usage[0].promptTokens} format={fmtTokens} /></div><div className="l">输入 tokens</div></div>
@@ -226,9 +210,8 @@ export default function Overview({ st, logs, refresh, notify, go }) {
                   近 7 天 {usage.reduce((s, d) => s + d.requests, 0)} 次 · {usage.some((d) => d.estimated) ? "≈" : ""}{fmtTokens(usage.reduce((s, d) => s + d.totalTokens, 0))} tokens · 费用 {usage.some((d) => d.estimated) ? "≈" : ""}{fmtCost(usage.reduce((s, d) => s + d.cost, 0))}
                   {usage.some((d) => d.estimated) ? "（≈ 为上游未返回 usage 时按模型分词器比例估算，不含平台模板开销）" : ""}
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+            </div>
+          )}
         </motion.div>
 
         <motion.div className="card ov-card" variants={fadeUp}>
@@ -343,8 +326,8 @@ export default function Overview({ st, logs, refresh, notify, go }) {
                     }))}
                   />
                   <div className="ov-legend-inline">
-                    <span><span className="dot-square" style={{ background: "#4f8cff", marginRight: 4 }} />输入</span>
-                    <span><span className="dot-square" style={{ background: "#34d399", marginRight: 4 }} />输出</span>
+                    <span><span className="dot-square" style={{ background: "#3b82f6", marginRight: 4 }} />输入</span>
+                    <span><span className="dot-square" style={{ background: "#10b981", marginRight: 4 }} />输出</span>
                     <span style={{ flex: 1 }} />
                     <span>柱高=当日 tokens</span>
                   </div>

@@ -263,7 +263,7 @@ export default function Accounts({ st, refresh, notify }) {
     );
   });
 
-  const inp = { background: "transparent", border: "1px solid rgba(255,255,255,.18)", borderRadius: 8, padding: "4px 8px", color: "inherit", width: "100%", fontSize: 12 };
+  const inp = { background: "#101116", border: "1px solid #2b2c34", borderRadius: 10, padding: "6px 9px", color: "inherit", width: "100%", fontSize: 12 };
 
   return (
     <div className="dash">

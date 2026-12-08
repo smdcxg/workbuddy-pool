@@ -87,7 +87,7 @@ export default function Settings({ st, refresh, notify }) {
   const updAlias = (i, patch) => setAliases((list) => list.map((a, j) => (j === i ? { ...a, ...patch } : a)));
   const addAlias = () => setAliases((list) => [...list, { ...EMPTY_ALIAS }]);
   const delAlias = (i) => setAliases((list) => list.filter((_, j) => j !== i));
-  const inp = { background: "transparent", border: "1px solid rgba(255,255,255,.18)", borderRadius: 8, padding: "4px 8px", color: "inherit", width: "100%", fontSize: 12, boxSizing: "border-box" };
+  const inp = { background: "#101116", border: "1px solid #2b2c34", borderRadius: 10, padding: "6px 9px", color: "inherit", width: "100%", fontSize: 12, boxSizing: "border-box" };
 
   const updPrice = (i, patch) => setPrices((list) => list.map((p, j) => (j === i ? { ...p, ...patch } : p)));
   const addPrice = () => setPrices((list) => [...list, { model: "", in: "0", out: "0" }]);

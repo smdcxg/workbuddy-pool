@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import { Api, onEvent, waitForRuntime, desktopNotify } from "./lib/wails.js";
 import { fmtCredit } from "./lib/format.js";
 import { motion, AnimatePresence, useReducedMotion, pageVariants, pageVariantsReduced, EASE } from "./lib/motion.jsx";
-import { Particles } from "./components/effects.jsx";
 import Overview from "./pages/Overview.jsx";
 import Accounts from "./pages/Accounts.jsx";
 import Import from "./pages/Import.jsx";
@@ -46,8 +45,8 @@ const NAV = [
 ];
 
 export default function App() {
-  const [page, setPage] = useState("overview");
-  const [collapsed, setCollapsed] = useState({});
+  const [page, setPage] = useState(() => new URLSearchParams(window.location.search).get("page") || "overview");
+  const [openNav, setOpenNav] = useState("");
   const [st, setSt] = useState(null);
   const [logList, setLogList] = useState([]);
   const [toast, setToast] = useState("");
@@ -130,66 +129,75 @@ export default function App() {
 
   return (
     <div className="app">
-      <div className="grid-layer" aria-hidden="true" />
-      <Particles />
       <header className="topbar">
-        <span className="title">统一号池</span>
-        <span className="muted">WorkBuddy + Qoder + Trae · 模型合并与自动切换 · 每日自动领积分</span>
-        <span className="spacer" />
-        {st && (
-          <button
-            className={"status-pill gw-toggle " + (st.running ? "live stop" : "start") + (gwBusy ? " busy" : "")}
-            disabled={gwBusy}
-            onClick={toggleGateway}
-            title={st.running ? "点击停止本地网关" : "点击启动本地网关"}
-          >
-            <span className={"dot " + (st.running ? "on" : "off")} />
-            <span>{st.running ? `网关 ${st.addr}` : "网关未启动"}</span>
-            <span className="gw-action">{gwBusy ? "处理中…" : st.running ? "停止" : "启动"}</span>
-          </button>
-        )}
-        {st && (
-          <span className="status-pill">
-            <span className={"dot " + (st.autoCheckin ? "on" : "off")} />
-            {st.autoCheckin ? "自动领取开" : "自动领取关"}
-          </span>
-        )}
-        {st && (
-          <span className="muted mono">
-            {`账号 ${st.enabledCount || 0}/${st.accountCount || 0}`}
-            {st.creditsKnown ? ` · 积分 ${fmtCredit(st.creditsTotal)}` : ""}
-          </span>
-        )}
+        <div className="brand">
+          <span className="brand-name">统一号池</span>
+          <span className="brand-sub">WorkBuddy · Qoder · Trae</span>
+        </div>
+        <nav className="topnav" onMouseLeave={() => setOpenNav("")}>
+          {NAV.map((g) => {
+            const activeGroup = g.items.some((it) => it.id === page);
+            if (g.items.length === 1) {
+              return (
+                <button key={g.id} className={"tnav" + (activeGroup ? " active" : "")} onClick={() => setPage(g.items[0].id)}>
+                  {g.items[0].label}
+                </button>
+              );
+            }
+            return (
+              <div key={g.id} className="tnav-wrap" onMouseEnter={() => setOpenNav(g.id)}>
+                <button
+                  className={"tnav" + (activeGroup ? " active" : "")}
+                  onClick={() => setOpenNav(openNav === g.id ? "" : g.id)}
+                >
+                  {g.label}<span className="caret">▾</span>
+                </button>
+                {openNav === g.id ? (
+                  <div className="tnav-menu">
+                    {g.items.map((it) => (
+                      <button
+                        key={it.id}
+                        className={"tnav-opt" + (page === it.id ? " active" : "")}
+                        onClick={() => { setPage(it.id); setOpenNav(""); }}
+                      >
+                        <span className="nav-icon">{it.icon}</span>{it.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </nav>
+        <div className="top-actions">
+          {st && (
+            <button
+              className={"status-pill gw-toggle " + (st.running ? "live stop" : "start") + (gwBusy ? " busy" : "")}
+              disabled={gwBusy}
+              onClick={toggleGateway}
+              title={(st.running ? "点击停止本地网关 · " : "点击启动本地网关 · ") + (st.addr || "127.0.0.1:8800")}
+            >
+              <span className={"dot " + (st.running ? "on" : "off")} />
+              <span>{st.running ? "网关运行中" : "网关未启动"}</span>
+              <span className="gw-action">{gwBusy ? "…" : st.running ? "停止" : "启动"}</span>
+            </button>
+          )}
+          {st && (
+            <span className="status-pill" title={st.autoCheckin ? "每日自动领取已开启" : "每日自动领取未开启"}>
+              <span className={"dot " + (st.autoCheckin ? "on" : "off")} />
+              {st.autoCheckin ? "自动领取开" : "自动领取关"}
+            </span>
+          )}
+          {st && (
+            <span className="top-meta" title={`启用 ${st.enabledCount || 0} / 共 ${st.accountCount || 0} 个账号`}>
+              {`${st.enabledCount || 0}/${st.accountCount || 0} 账号`}
+              {st.creditsKnown ? ` · ${fmtCredit(st.creditsTotal)}` : ""}
+            </span>
+          )}
+        </div>
       </header>
 
-      <div className="main">
-        <nav className="sidebar">
-          {NAV.map((g) => (
-            <div key={g.id} className={"nav-group" + (collapsed[g.id] ? " collapsed" : "")}>
-              <div
-                className="nav-group-title"
-                onClick={() => setCollapsed((c) => ({ ...c, [g.id]: !c[g.id] }))}
-              >
-                <span className="chev">▾</span>
-                {g.label}
-              </div>
-              <div className="nav-group-items">
-                {g.items.map((it) => (
-                  <div
-                    key={it.id}
-                    className={"nav-item sub" + (page === it.id ? " active" : "")}
-                    onClick={() => setPage(it.id)}
-                  >
-                    <span className="nav-icon">{it.icon}</span>
-                    {it.label}
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </nav>
-
-        <div className="content">
+      <main className="content">
           {!st ? (
             <div className="empty">加载中…</div>
           ) : (
@@ -206,8 +214,7 @@ export default function App() {
               </motion.div>
             </AnimatePresence>
           )}
-        </div>
-      </div>
+      </main>
 
       <AnimatePresence>
         {toast ? (
