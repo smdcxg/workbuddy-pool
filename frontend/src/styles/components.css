@@ -398,6 +398,7 @@
 }
 
 table.grid {
+  display: table;
   width: 100%;
   border-collapse: collapse;
   font-size: var(--fs);

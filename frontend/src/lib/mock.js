@@ -60,19 +60,12 @@ const accounts = [
     dailyCredit: 50,
   },
   {
-    id: "q-77b0e2c4a55", platform: "qoder", region: "cn", nickname: "备用号", userId: "u_55210",
-    domain: "", proxy: "http://9.9.9.9:3128", enabled: false, hasDeviceToken: false, hasRefreshToken: true,
-    source: "paste", addedAt: "2026-11-26T18:30:00+08:00", accessTTLDays: 0, refreshTTLDays: 30,
-    coolingSeconds: 0, invalid: true, credits: -1, plan: "", isPaid: false, todayCheckedIn: false, streakDays: 0,
-    dailyCredit: 0,
-  },
-  {
     id: "t-91c3ab77d20", platform: "trae", nickname: "用户6146312032…", userId: "152328-3291", domain: "",
     proxy: "", enabled: true, hasDeviceToken: true, hasRefreshToken: true, source: "capture",
     addedAt: "2026-11-25T14:12:00+08:00", accessTTLDays: 12.0, refreshTTLDays: 30, coolingSeconds: 0,
     invalid: false, credits: 1221, baseCredits: 500, bonusCredits: 0, addonCredits: 0, benefitCredit: 721,
-    quotaTotal: 1300, quotaUsed: 78, plan: "Credits", isPaid: true, todayCheckedIn: false, streakDays: 0,
-    dailyCredit: 0,
+    quotaTotal: 1300, quotaUsed: 78, plan: "Credits", isPaid: true, todayCheckedIn: true, streakDays: 1,
+    dailyCredit: 100,
   },
 ];
 
@@ -218,10 +211,10 @@ const usage = [
 ];
 
 const logs = [
-  { at: clock(1), level: "info", msg: "剩余积分：6 个账号合计 8448.21" },
+  { at: clock(1), level: "info", msg: "剩余积分：5 个账号合计 8448.21" },
   { at: clock(2), level: "info", msg: "Trae 模型通道目录已就绪（120 个映射）" },
   { at: clock(3), level: "warn", msg: "trae HTTP 429：账号 t-91c3ab 冷却 60s" },
-  { at: clock(4), level: "info", msg: "号池：6 个账号（启用 5）" },
+  { at: clock(4), level: "info", msg: "号池：5 个账号（启用 5）" },
   { at: clock(5), level: "info", msg: "统一网关已启动：http://127.0.0.1:8800" },
 ];
 

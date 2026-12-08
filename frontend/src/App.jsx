@@ -3,14 +3,14 @@ import { AppCtx } from "./lib/app-context.js";
 import { AnimatePresence, EASE, motion } from "./lib/motion.jsx";
 import { Api, desktopNotify, onEvent, waitForRuntime } from "./lib/wails.js";
 import { fmtCredit } from "./lib/format.js";
-import Today from "./pages/Today.jsx";
+import Overview from "./pages/Overview.jsx";
 import Accounts from "./pages/Accounts.jsx";
 import Gateway from "./pages/Gateway.jsx";
 import Usage from "./pages/Usage.jsx";
 import System from "./pages/System.jsx";
 
 const NAV = [
-  { id: "today", label: "今日" },
+  { id: "overview", label: "总览" },
   { id: "accounts", label: "账号" },
   { id: "gateway", label: "网关" },
   { id: "usage", label: "用量" },
@@ -19,7 +19,8 @@ const NAV = [
 
 function readPage() {
   const p = new URLSearchParams(window.location.search).get("page");
-  return NAV.some((n) => n.id === p) ? p : "today";
+  if (p === "today") return "overview";
+  return NAV.some((n) => n.id === p) ? p : "overview";
 }
 
 export default function App() {
@@ -190,7 +191,7 @@ export default function App() {
               <div className="notice notice-error">{fatal}</div>
             </div>
           ) : null}
-          {!fatal && page === "today" ? <Today /> : null}
+          {!fatal && page === "overview" ? <Overview /> : null}
           {!fatal && page === "accounts" ? <Accounts /> : null}
           {!fatal && page === "gateway" ? <Gateway /> : null}
           {!fatal && page === "usage" ? <Usage /> : null}
