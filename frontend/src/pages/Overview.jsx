@@ -119,7 +119,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
         <button className="primary" disabled={claimBusy} onClick={claimDaily}>{claimBusy ? "领取中…" : "一键领取"}</button>
       </div>
 
-      <motion.div className="kpi-grid" variants={staggerContainer} initial="initial" animate="animate">
+      <motion.div className="kpi-grid" variants={{ initial: {}, animate: { transition: { staggerChildren: 0 } } }} initial="initial" animate="animate">
         <motion.div className="kpi" variants={fadeUp} whileHover={reduceMotion ? undefined : { y: -3 }}>
           <span className="kpi-icon">◉</span>
           <div className="kpi-label">可用账号</div>

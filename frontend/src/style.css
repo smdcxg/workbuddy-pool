@@ -1272,3 +1272,84 @@ table.grid thead th { background: #101116 !important; }
 .nav-backdrop { position: fixed; inset: 0; z-index: 15; background: transparent; }
 .tnav-wrap { z-index: 21; }
 .tnav-menu::before { content: ""; position: absolute; top: -8px; left: 0; right: 0; height: 8px; }
+
+/* 顶栏状态胶囊特效：网关信号条 + 自动领取旋转描边 */
+.pulse-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; margin-right: 1px; }
+.pulse-bars i {
+  width: 2.5px; border-radius: 2px; background: #10b981;
+  transform-origin: bottom;
+  animation: barPulse 1.1s ease-in-out infinite;
+}
+.pulse-bars i:nth-child(1) { height: 5px; animation-delay: 0s; }
+.pulse-bars i:nth-child(2) { height: 10px; animation-delay: .18s; }
+.pulse-bars i:nth-child(3) { height: 7px; animation-delay: .36s; }
+@keyframes barPulse {
+  0%, 100% { transform: scaleY(.5); opacity: .65; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+
+@property --pill-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.status-pill.live { position: relative; border-color: transparent; }
+.status-pill.live::before {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1px;
+  background: conic-gradient(from var(--pill-angle),
+    rgba(16,185,129,0), #10b981 25%, rgba(59,130,246,.9) 55%, rgba(16,185,129,0) 75%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: pillBorderSpin 6s linear infinite;
+  pointer-events: none;
+}
+@keyframes pillBorderSpin { to { --pill-angle: 360deg; } }
+
+/* 网关胶囊：仅保留信号条特效，边框回到中性；旋转描边只给自动领取 */
+.status-pill.gw-toggle,
+.status-pill.gw-toggle.stop,
+.status-pill.gw-toggle.start {
+  background: #15161b !important;
+  border: 1px solid #26272f !important;
+  color: #d4d4d8 !important;
+  box-shadow: none !important;
+}
+.status-pill.gw-toggle.live::before { display: none !important; }
+
+/* 自动领取胶囊：用 border-box 双背景实现真正的旋转渐变描边 */
+.status-pill.live {
+  border: 1px solid transparent !important;
+  background:
+    linear-gradient(#15161b, #15161b) padding-box,
+    conic-gradient(from var(--pill-angle),
+      rgba(16,185,129,.35), #10b981, #3b82f6, rgba(16,185,129,.35)) border-box !important;
+  animation: pillBorderSpin 6s linear infinite !important;
+}
+.status-pill.live::before { display: none !important; }
+
+/* 网关胶囊：整块彩色渐变（旋转的绿蓝光泽）+ 信号条 */
+@property --gw-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.status-pill.gw-toggle {
+  background:
+    conic-gradient(from var(--gw-angle),
+      rgba(16,185,129,.34), rgba(59,130,246,.28) 45%, rgba(16,185,129,.34) 75%) !important;
+  border: 1px solid rgba(255,255,255,.07) !important;
+  color: #f4f4f5 !important;
+  box-shadow: 0 0 18px rgba(16,185,129,.14), 0 0 26px rgba(59,130,246,.10) !important;
+  animation: gwSpin 10s linear infinite !important;
+}
+@keyframes gwSpin { to { --gw-angle: 360deg; } }
+.status-pill.gw-toggle .pulse-bars i { background: #d1fae5; }
+.status-pill.gw-toggle .gw-action { color: #fff !important; }
+.status-pill.gw-toggle.start {
+  background: #15161b !important;
+  box-shadow: none !important;
+  animation: none !important;
+}
+
+/* 运行中的网关胶囊（.stop 优先级更高，补一条同权重规则） */
+.status-pill.gw-toggle.stop {
+  background:
+    conic-gradient(from var(--gw-angle),
+      rgba(16,185,129,.34), rgba(59,130,246,.28) 45%, rgba(16,185,129,.34) 75%) !important;
+  border-color: rgba(255,255,255,.07) !important;
+  box-shadow: 0 0 18px rgba(16,185,129,.14), 0 0 26px rgba(59,130,246,.10) !important;
+  animation: gwSpin 10s linear infinite !important;
+}
