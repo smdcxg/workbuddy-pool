@@ -24,7 +24,7 @@ export const CHART_COLORS = {
   trae: "#10b981",
   ok: "#10b981",
   err: "#ef4444",
-  used: "rgba(255,255,255,0.14)",
+  used: "rgba(255,255,255,0.09)",
   series: ["#3b82f6", "#8b5cf6", "#10b981", "#06b6d4", "#f59e0b", "#ef4444"],
 };
 

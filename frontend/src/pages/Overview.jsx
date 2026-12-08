@@ -369,13 +369,13 @@ export default function Overview() {
                       </span>
                       <span className="acct-switch">{switching === a.id ? "切换中…" : "切换"}</span>
                     </span>
-                    <span className="acct-bar">
-                      {acctKnown(a) && acctHasUsed(a) ? (
-                        <>
-                          <i className="used" style={{ width: 100 - acctPct(a) + "%" }} />
+                    <span className="acct-bar-row">
+                      <span className="acct-bar">
+                        {acctKnown(a) && acctHasUsed(a) ? (
                           <i style={{ width: acctPct(a) + "%", background: acctColor(a) }} />
-                        </>
-                      ) : null}
+                        ) : null}
+                      </span>
+                      <span className="acct-total">总量 {fmtCredit(acctUsed(a) + acctLeft(a))}</span>
                     </span>
                   </button>
                 ))}
