@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Api } from "../lib/wails.js";
-import { fmtCredit } from "../lib/format.js";
+import { fmtCredit, fmtTokens, fmtCost } from "../lib/format.js";
 import { motion, AnimatePresence, useReducedMotion, staggerContainer, fadeUp } from "../lib/motion.jsx";
-import { Donut, Bars, Ring, Modal } from "../components/ovcharts.jsx";
+import { Modal } from "../components/ovcharts.jsx";
+import { CreditsDonut, UsageBars, TokensTrend, SuccessDonut } from "../components/charts.jsx";
 import AnimatedNumber from "../components/AnimatedNumber.jsx";
 
 const PLATFORM_COLORS = { workbuddy: "#4f8cff", qoder: "#34d399", trae: "#fbbf24" };
@@ -161,11 +162,10 @@ export default function Overview({ st, logs, refresh, notify, go }) {
             <span className="muted" style={{ fontSize: 10 }}>按剩余积分</span>
           </div>
           <div className="ov-split">
-            <Donut
-              items={platformStats.map((p) => ({ value: p.known ? p.credits : 0, color: PLATFORM_COLORS[p.platform] }))}
+            <CreditsDonut
+              data={platformStats.map((p) => ({ name: p.label, value: p.known ? p.credits : 0, enabled: p.enabled, total: p.total }))}
               centerTop={<AnimatedNumber value={st.creditsKnown ? st.creditsTotal : null} format={fmtCredit} placeholder="—" />}
               centerSub="剩余积分"
-              size={112}
             />
             <div className="ov-legend">
               {platformStats.map((p) => (
@@ -212,13 +212,16 @@ export default function Overview({ st, logs, refresh, notify, go }) {
                   <div><div className="n">{usage[0].estimated ? "≈" : ""}<AnimatedNumber value={usage[0].completionTokens} format={fmtTokens} /></div><div className="l">输出 tokens</div></div>
                   <div><div className="n"><AnimatedNumber value={usage[0].cost > 0 ? usage[0].cost : null} format={fmtCost} /></div><div className="l">费用</div></div>
                 </div>
-                <Bars data={[...usage].reverse()} reduce={reduceMotion} />
-                <div className="ov-legend-inline">
-                  <span><span className="dot-square" style={{ background: "#4f8cff", marginRight: 4 }} />输入</span>
-                  <span><span className="dot-square" style={{ background: "#34d399", marginRight: 4 }} />输出</span>
-                  <span style={{ flex: 1 }} />
-                  <span>柱高=当日 tokens</span>
-                </div>
+                <TokensTrend
+                  reduce={reduceMotion}
+                  data={[...usage].reverse().map((d) => ({
+                    date: d.date.slice(5),
+                    total: d.totalTokens,
+                    requests: d.requests,
+                    cost: d.cost,
+                    estimated: d.estimated,
+                  }))}
+                />
                 <div className="ov-foot-note">
                   近 7 天 {usage.reduce((s, d) => s + d.requests, 0)} 次 · {usage.some((d) => d.estimated) ? "≈" : ""}{fmtTokens(usage.reduce((s, d) => s + d.totalTokens, 0))} tokens · 费用 {usage.some((d) => d.estimated) ? "≈" : ""}{fmtCost(usage.reduce((s, d) => s + d.cost, 0))}
                   {usage.some((d) => d.estimated) ? "（≈ 为上游未返回 usage 时按模型分词器比例估算，不含平台模板开销）" : ""}
@@ -235,7 +238,12 @@ export default function Overview({ st, logs, refresh, notify, go }) {
             <button style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setModal("recent")}>最近请求</button>
           </div>
           <div className="ov-req">
-            <Ring pct={successRate || 0} label={<AnimatedNumber value={successRate} format={(v) => (v >= 99.95 ? "100%" : v.toFixed(1) + "%")} placeholder="—" />} />
+            <SuccessDonut
+              success={st.requests || 0}
+              fail={st.requestErrors || 0}
+              reduce={reduceMotion}
+              label={<AnimatedNumber value={successRate} format={(v) => (v >= 99.95 ? "100%" : v.toFixed(1) + "%")} placeholder="—" />}
+            />
             <div className="ov-req-nums">
               <div><b><AnimatedNumber value={st.requests || 0} /></b>成功</div>
               <div><b><AnimatedNumber value={st.requestErrors || 0} /></b>失败</div>
@@ -247,8 +255,8 @@ export default function Overview({ st, logs, refresh, notify, go }) {
         </motion.div>
       </div>
 
-      <div className="card" style={{ marginTop: 16 }}>
-        <div className="toolbar" style={{ marginBottom: 12 }}>
+      <div className="card">
+        <div className="toolbar" style={{ marginBottom: 8 }}>
           <h3 style={{ margin: 0 }}>账号概览</h3>
           <span className={"tag " + (activeAcc ? "blue" : "")}>
             当前消耗：{activeAcc ? (activeAcc.nickname || shortUid(activeAcc.userId)) : "自动轮询"}
@@ -276,6 +284,7 @@ export default function Overview({ st, logs, refresh, notify, go }) {
           </motion.div>
         )}
       </div>
+
 
       <AnimatePresence>
         {modal === "recent" ? (
@@ -319,6 +328,27 @@ export default function Overview({ st, logs, refresh, notify, go }) {
               <div className="field-note">还没有 token 用量记录。成功请求后按天累计到 usage.json。</div>
             ) : (
               <div className="usage-scroll" style={{ maxHeight: "62vh" }}>
+                <div style={{ padding: "2px 2px 12px" }}>
+                  <UsageBars
+                    height={180}
+                    reduce={reduceMotion}
+                    data={[...usage].reverse().map((d) => ({
+                      date: d.date.slice(5),
+                      input: d.promptTokens,
+                      output: d.completionTokens,
+                      total: d.totalTokens,
+                      requests: d.requests,
+                      cost: d.cost,
+                      estimated: d.estimated,
+                    }))}
+                  />
+                  <div className="ov-legend-inline">
+                    <span><span className="dot-square" style={{ background: "#4f8cff", marginRight: 4 }} />输入</span>
+                    <span><span className="dot-square" style={{ background: "#34d399", marginRight: 4 }} />输出</span>
+                    <span style={{ flex: 1 }} />
+                    <span>柱高=当日 tokens</span>
+                  </div>
+                </div>
                 {usage.map((d) => (
                   <div className="usage-day" key={d.date}>
                     <div className="usage-day-head">
@@ -370,18 +400,6 @@ function platformLabel(p) {
   return p || "-";
 }
 
-function fmtTokens(n) {
-  const v = Number(n) || 0;
-  if (v >= 1e6) return (v / 1e6).toFixed(2).replace(/\.?0+$/, "") + "M";
-  if (v >= 1e3) return (v / 1e3).toFixed(1).replace(/\.?0+$/, "") + "K";
-  return String(v);
-}
-
-function fmtCost(v) {
-  const n = Number(v) || 0;
-  if (n <= 0) return "-";
-  return (n >= 1 ? n.toFixed(2) : n.toFixed(4)).replace(/\.?0+$/, "");
-}
 
 // AccountPanel 用进度条展示单个账号的额度占用：剩余/总量/已用 + 积分构成。
 function AccountPanel({ a, current, reqs, onPick, pickBusy }) {

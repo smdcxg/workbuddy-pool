@@ -472,7 +472,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 14px; height: 14px;
 .grid-2 > .card { margin-bottom: 16px; }
 
 .dash { display: flex; flex-direction: column; gap: 16px; min-height: 100%; }
-.dash-tight { gap: 12px; }
+.dash-tight { gap: 10px; }
 .dash-tight .page-head { margin-bottom: 0; }
 .dash > .grid-2 { flex: 1 1 auto; }
 .dash > .grid-2 > .card { margin-bottom: 0; display: flex; flex-direction: column; }
@@ -831,7 +831,7 @@ table.grid tbody tr:hover { background: rgba(255,255,255,.03); }
 .acct-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 .acct-card {
   position: relative;
@@ -895,8 +895,8 @@ table.grid tbody tr:hover { background: rgba(255,255,255,.03); }
 .ov-row2 {
   display: grid;
   grid-template-columns: 1.05fr 1.15fr 0.95fr;
-  gap: 12px;
-  margin-top: 16px;
+  gap: 10px;
+  margin-top: 0;
   align-items: stretch;
 }
 .ov-card { padding: 10px 14px; display: flex; flex-direction: column; min-width: 0; }
@@ -941,6 +941,22 @@ table.grid tbody tr:hover { background: rgba(255,255,255,.03); }
   .ov-row2 { grid-template-columns: 1fr 1fr; }
   .ov-row2 > :last-child { grid-column: 1 / -1; }
 }
+
+/* ===== 总览：Recharts 图表 ===== */
+.cdonut { position: relative; width: 112px; height: 112px; flex: none; }
+.donut-empty { width: 96px; height: 96px; margin: 8px auto; border-radius: 50%; border: 14px solid rgba(255,255,255,.08); box-sizing: border-box; }
+.cdonut.small { width: 84px; height: 84px; }
+.donut-top.small { font-size: 12px; }
+.donut-empty.small { width: 76px; height: 76px; margin: 4px auto; border-width: 12px; }
+.gauge { position: relative; width: 84px; height: 84px; flex: none; }
+.gauge-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+.chart-tip {
+  background: rgba(18,23,36,.97); border: 1px solid var(--border-strong); border-radius: 8px;
+  padding: 6px 9px; font-size: 11px; color: var(--text); line-height: 1.5;
+  box-shadow: 0 8px 24px rgba(0,0,0,.45);
+}
+.chart-tip b { display: block; margin-bottom: 2px; }
+.chart-tip .dim { color: var(--text-dim); }
 
 /* ===== 总览：请求统计 ===== */
 .req-stats { display: flex; align-items: center; gap: 30px; flex-wrap: wrap; }

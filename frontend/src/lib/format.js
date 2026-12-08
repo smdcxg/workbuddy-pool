@@ -45,3 +45,16 @@ export function maskProxy(p) {
   if (!p) return "";
   return String(p).replace(/:\/\/([^:@/]+):([^@/]+)@/, "://$1:***@");
 }
+
+export function fmtTokens(n) {
+  const v = Number(n) || 0;
+  if (v >= 1e6) return (v / 1e6).toFixed(2).replace(/\.?0+$/, "") + "M";
+  if (v >= 1e3) return (v / 1e3).toFixed(1).replace(/\.?0+$/, "") + "K";
+  return String(v);
+}
+
+export function fmtCost(v) {
+  const n = Number(v) || 0;
+  if (n <= 0) return "-";
+  return (n >= 1 ? n.toFixed(2) : n.toFixed(4)).replace(/\.?0+$/, "");
+}
