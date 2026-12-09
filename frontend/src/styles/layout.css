@@ -9,7 +9,8 @@
 .topbar {
   flex: 0 0 var(--topbar-h);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  /* 菜单在「品牌」与「右侧操作」之间的剩余空间里居中，避免左侧留白过大、视觉偏右 */
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--sp-4);
   padding: 0 var(--sp-5);
