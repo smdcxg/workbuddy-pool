@@ -155,17 +155,17 @@ export default function App() {
           <div className="top-actions">
             <button
               type="button"
-              className={"pill gw " + (running ? "on" : "off")}
+              className={"pill gw " + (running ? "on" : "off") + (gwBusy ? " busy" : "")}
               onClick={toggleGateway}
               disabled={gwBusy}
               title="启动 / 停止统一网关"
             >
-              <span className="pulse-bars" aria-hidden="true">
+              <span className="gw-orb" aria-hidden="true">
                 <i />
                 <i />
-                <i />
+                <b />
               </span>
-              <span>{running ? "网关运行中" : "网关已停止"}</span>
+              <span className="gw-label">{running ? "网关运行中" : "网关已停止"}</span>
               <span className="pill-action">{gwBusy ? "…" : running ? "停止" : "启动"}</span>
             </button>
             <button
