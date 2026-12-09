@@ -135,7 +135,7 @@ export default function App() {
       <div className="app">
         <header className="topbar">
           <div className="brand">
-            <span className="brand-mark" />
+            <img className="brand-mark" src="/logo.svg" alt="WorkBuddyPool" />
             WorkBuddyPool
             <span className="brand-sub">v{st?.version || "-"}</span>
           </div>

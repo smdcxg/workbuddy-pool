@@ -32,10 +32,10 @@
 }
 
 .brand-mark {
-  width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  background: linear-gradient(135deg, var(--primary), var(--violet));
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  display: block;
 }
 
 .brand-sub {
