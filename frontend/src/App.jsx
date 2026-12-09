@@ -160,23 +160,37 @@ export default function App() {
               disabled={gwBusy}
               title="启动 / 停止统一网关"
             >
+              <span className="gw-aura" aria-hidden="true" />
+              <span className="gw-live" aria-hidden="true" />
               <span className="gw-orb" aria-hidden="true">
-                <i />
-                <i />
+                <span className="gw-rings">
+                  <i />
+                  <i />
+                </span>
                 <b />
               </span>
-              <span className="gw-label">{running ? "网关运行中" : "网关已停止"}</span>
-              <span className="pill-action">{gwBusy ? "…" : running ? "停止" : "启动"}</span>
+              <span className="gw-label">
+                <span className="gw-text-off">网关已停止</span>
+                <span className="gw-text-on">网关运行中</span>
+              </span>
+              <span className="pill-action">
+                <span className="act-off">{gwBusy ? "…" : "启动"}</span>
+                <span className="act-on">{gwBusy ? "…" : "停止"}</span>
+              </span>
             </button>
             <button
               type="button"
-              className={"pill auto " + (auto ? "on" : "off")}
+              className={"pill auto " + (auto ? "on" : "off") + (autoBusy ? " busy" : "")}
               onClick={toggleAuto}
               disabled={autoBusy || !st}
               title="开关每日自动领取积分"
             >
+              <span className="auto-live" aria-hidden="true" />
               <span className={"dot " + (auto ? "on" : "off")} />
-              <span>{auto ? "自动领取开" : "自动领取关"}</span>
+              <span className="auto-label">
+                <span className="auto-text-off">自动领取关</span>
+                <span className="auto-text-on">自动领取开</span>
+              </span>
             </button>
             <span className="top-meta">
               {st ? `${st.enabledCount}/${st.accountCount} 启用 · ${fmtCredit(st.creditsTotal)} 积分` : ""}

@@ -60,10 +60,10 @@
 @keyframes gwBreath {
   0%,
   100% {
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 14px rgba(16, 185, 129, 0.22);
+    box-shadow: 0 0 14px rgba(16, 185, 129, 0.22);
   }
   50% {
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 22px rgba(6, 182, 212, 0.34);
+    box-shadow: 0 0 22px rgba(6, 182, 212, 0.34);
   }
 }
 
@@ -109,7 +109,7 @@
   }
 }
 
-/* 状态胶囊 */
+/* 状态胶囊：开/关是分层淡入淡出的过渡，而不是瞬间换装 */
 .pill {
   position: relative;
   display: inline-flex;
@@ -123,8 +123,8 @@
   color: var(--text-dim);
   font-size: var(--fs-sm);
   white-space: nowrap;
-  transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur) var(--ease),
-    filter var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur-fast) var(--ease);
+  transition: transform var(--dur-fast) var(--ease), border-color 0.45s var(--ease),
+    color 0.45s var(--ease), filter var(--dur) var(--ease);
 }
 
 .pill:hover:not(:disabled) {
@@ -137,29 +137,73 @@
   opacity: 0.75;
 }
 
+/* 文案双层叠放交叉淡化：网格同格堆叠，宽度取较大者，切换不抖动 */
+.gw-label,
+.auto-label,
+.pill-action {
+  position: relative;
+  z-index: 1;
+  display: inline-grid;
+}
+
+.gw-label > span,
+.auto-label > span,
+.pill-action > span {
+  grid-area: 1 / 1;
+  transition: opacity 0.45s var(--ease);
+}
+
 .pill-action {
   color: var(--text-mute);
   font-size: var(--fs-xs);
 }
 
-/* 网关运行态：深色玻璃底 + 翡翠彗星描边 + 声纳呼吸核心 + 玻璃掠光 */
-.pill.gw {
-  overflow: hidden;
+.pill-action > span {
+  padding: 1px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
 }
 
+/* —— 网关胶囊 —— */
 .pill.gw.on {
-  color: #d1fae5;
   border-color: rgba(16, 185, 129, 0.4);
-  background: radial-gradient(120% 180% at 12% 50%, rgba(16, 185, 129, 0.28), transparent 58%),
-    linear-gradient(180deg, rgba(16, 185, 129, 0.12), rgba(6, 182, 212, 0.07)), var(--panel);
-  animation: gwBreath 3.4s ease-in-out infinite;
+  color: #d1fae5;
 }
 
 .pill.gw.on:hover:not(:disabled) {
   filter: brightness(1.1);
 }
 
-.pill.gw.on::before {
+/* 呼吸外发光：动画常驻，靠透明度淡入淡出 */
+.gw-aura {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.5s var(--ease);
+  animation: gwBreath 3.4s ease-in-out infinite;
+}
+
+/* 运行态玻璃底 + 彗星描边 + 掠光，整层淡入淡出 */
+.gw-live {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.45s var(--ease);
+  background: radial-gradient(120% 180% at 12% 50%, rgba(16, 185, 129, 0.28), transparent 58%),
+    linear-gradient(180deg, rgba(16, 185, 129, 0.12), rgba(6, 182, 212, 0.07)), var(--panel);
+}
+
+.pill.gw.on .gw-aura,
+.pill.gw.on .gw-live {
+  opacity: 1;
+}
+
+.gw-live::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -176,16 +220,14 @@
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-  pointer-events: none;
   animation: gwSpin 3.2s linear infinite;
 }
 
-.pill.gw.on::after {
+.gw-live::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  pointer-events: none;
   background: linear-gradient(
     100deg,
     transparent 32%,
@@ -197,26 +239,47 @@
   animation: gwSheen 5.2s var(--ease) infinite;
 }
 
-.pill.gw.on .gw-label {
+.gw-text-off {
+  color: var(--text-dim);
+}
+
+.gw-text-on {
   background: linear-gradient(90deg, #a7f3d0, #67e8f9 45%, #a7f3d0 90%);
   background-size: 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  opacity: 0;
   animation: gwTextFlow 5s linear infinite;
 }
 
-.pill.gw.on .pill-action {
-  color: #d1fae5;
-  background: rgba(255, 255, 255, 0.09);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  padding: 1px 8px;
-  border-radius: var(--r-pill);
+.pill.gw.on .gw-text-off {
+  opacity: 0;
 }
 
-/* 声纳核心：扩散环 + 呼吸光点 */
+.pill.gw.on .gw-text-on {
+  opacity: 1;
+}
+
+.pill-action .act-on {
+  opacity: 0;
+  color: #d1fae5;
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.pill.gw.on .pill-action .act-off {
+  opacity: 0;
+}
+
+.pill.gw.on .pill-action .act-on {
+  opacity: 1;
+}
+
+/* 声纳核心：扩散环淡入淡出 + 光点颜色过渡 */
 .gw-orb {
   position: relative;
+  z-index: 1;
   flex: 0 0 auto;
   width: 14px;
   height: 14px;
@@ -224,12 +287,23 @@
   place-items: center;
 }
 
-.gw-orb i {
+.gw-rings {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.45s var(--ease);
+}
+
+.gw-rings i {
   position: absolute;
   inset: 0;
   border-radius: 50%;
   border: 1px solid rgba(52, 211, 153, 0.6);
-  opacity: 0;
+  animation: gwSonar 2.2s var(--ease) infinite;
+}
+
+.gw-rings i:nth-child(2) {
+  animation-delay: 1.1s;
 }
 
 .gw-orb b {
@@ -237,24 +311,22 @@
   height: 6px;
   border-radius: 50%;
   background: var(--text-mute);
+  transition: background 0.45s var(--ease), box-shadow 0.45s var(--ease), width 0.3s var(--ease),
+    height 0.3s var(--ease), border-color 0.3s var(--ease);
+}
+
+.pill.gw.on .gw-rings {
+  opacity: 1;
 }
 
 .pill.gw.on .gw-orb b {
   background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.8);
   animation: gwCore 2.2s ease-in-out infinite;
 }
 
-.pill.gw.on .gw-orb i {
-  animation: gwSonar 2.2s var(--ease) infinite;
-}
-
-.pill.gw.on .gw-orb i:nth-child(2) {
-  animation-delay: 1.1s;
-}
-
 /* 启停中：核心换成旋转指示环 */
-.pill.gw.busy .gw-orb i {
-  animation: none;
+.pill.gw.busy .gw-rings {
   opacity: 0;
 }
 
@@ -268,45 +340,78 @@
   animation: spin 0.7s linear infinite;
 }
 
-/* 自动领取开启：深色底 + 同色系旋转描边 */
+/* —— 自动领取胶囊 —— */
 .pill.auto.on {
-  color: var(--text);
   border-color: transparent;
-  background: linear-gradient(var(--panel), var(--panel)) padding-box,
-    conic-gradient(
-        from var(--pill-angle),
-        #3b82f6,
-        #6366f1,
-        #8b5cf6,
-        #06b6d4,
-        #10b981,
-        #3b82f6
-      )
-      border-box;
-  animation: pillBorderSpin 8s linear infinite;
-}
-
-.pill.auto.on::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  animation: liveHalo 4s ease-in-out infinite;
+  color: var(--text);
 }
 
 .pill.auto.on:hover:not(:disabled) {
   filter: brightness(1.08);
 }
 
+.pill.auto .dot {
+  position: relative;
+  z-index: 1;
+  transition: background 0.45s var(--ease), box-shadow 0.45s var(--ease);
+}
+
+/* 旋转描边 + 光晕整层淡入淡出；自带透明描边让 conic 落在边框环上 */
+.auto-live {
+  position: absolute;
+  inset: -1px;
+  border: 1px solid transparent;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.45s var(--ease);
+  background: linear-gradient(var(--panel), var(--panel)) padding-box,
+    conic-gradient(from var(--pill-angle), #3b82f6, #6366f1, #8b5cf6, #06b6d4, #10b981, #3b82f6)
+      border-box;
+  animation: pillBorderSpin 8s linear infinite;
+}
+
+.auto-live::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  animation: liveHalo 4s ease-in-out infinite;
+}
+
+.pill.auto.on .auto-live {
+  opacity: 1;
+}
+
+.auto-text-off {
+  color: var(--text-dim);
+}
+
+.auto-text-on {
+  color: var(--text);
+  opacity: 0;
+}
+
+.pill.auto.on .auto-text-off {
+  opacity: 0;
+}
+
+.pill.auto.on .auto-text-on {
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .page,
   .pill,
-  .pill::before,
-  .pill::after,
-  .gw-orb i,
+  .gw-aura,
+  .gw-live,
+  .gw-live::before,
+  .gw-live::after,
+  .gw-rings i,
   .gw-orb b,
-  .gw-label,
+  .gw-text-on,
+  .auto-live,
+  .auto-live::after,
   .spinner {
     animation: none !important;
   }
