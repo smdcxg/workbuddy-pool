@@ -51,7 +51,11 @@ function statusTag(r) {
 
 function checkinTag(a) {
   if (a.invalid) return <span className="tag tag-danger">凭据失效</span>;
-  return a.todayCheckedIn ? <span className="tag tag-success">已签到</span> : <span className="tag">未签到</span>;
+  return a.todayCheckedIn ? (
+    <span className="tag tag-success">已签到{a.streakDays ? ` · ${a.streakDays} 天` : ""}</span>
+  ) : (
+    <span className="tag">未签到</span>
+  );
 }
 
 // 首次出现延迟：到点后才把数值交给补间，之后数值变化不再等待。
@@ -83,7 +87,6 @@ function AcctRow({ a, delay, switching, onPick }) {
           <span className="mute" style={{ fontSize: "var(--fs-xs)" }}>
             {" "}
             {a.plan || "—"}
-            {a.streakDays ? ` · 连续 ${a.streakDays} 天` : ""}
           </span>
         </span>
         {checkinTag(a)}
@@ -363,7 +366,6 @@ export default function Overview() {
                       <div className="acct-name truncate">{acctName(current)}</div>
                       <div className="mute" style={{ fontSize: "var(--fs-xs)" }}>
                         {current.plan || "—"}
-                        {current.streakDays ? ` · 连续 ${current.streakDays} 天` : ""}
                         {current.coolingSeconds > 0 ? ` · 冷却 ${current.coolingSeconds}s` : ""}
                       </div>
                     </div>
