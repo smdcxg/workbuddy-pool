@@ -109,89 +109,49 @@
   }
 }
 
-/* 点火：先收缩蓄力，再爆开回弹 */
+/* 点火：收缩蓄力 → 爆开回弹，爆开瞬间左右色散（青/紫偏移投影）模拟等离子色边 */
 @keyframes gwIgnite {
   0% {
     transform: scale(1);
+    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
   }
-  16% {
-    transform: scale(0.8, 0.84);
+  22% {
+    transform: scale(0.84, 0.88);
+    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
   }
-  44% {
-    transform: scale(1.1, 1.07);
+  40% {
+    transform: scale(1.07, 1.05);
+    box-shadow: -10px 0 24px rgba(34, 211, 238, 0.3), 10px 0 24px rgba(139, 92, 246, 0.26),
+      0 0 18px rgba(16, 185, 129, 0.35);
   }
-  68% {
-    transform: scale(0.97, 0.985);
+  62% {
+    transform: scale(0.985, 0.99);
+    box-shadow: -3px 0 12px rgba(34, 211, 238, 0.16), 3px 0 12px rgba(139, 92, 246, 0.14),
+      0 0 14px rgba(16, 185, 129, 0.3);
   }
   100% {
     transform: scale(1);
+    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
   }
 }
 
-/* 熄止：轻微吸气后内塌回弹 */
+/* 熄止：轻微吸气后内塌回弹，塌缩时冷灰余晖 */
 @keyframes gwCollapse {
   0% {
     transform: scale(1);
+    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
   }
   26% {
     transform: scale(1.05, 1.03);
+    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
   }
   58% {
     transform: scale(0.84, 0.88);
+    box-shadow: 0 0 12px rgba(148, 163, 184, 0.22);
   }
   100% {
     transform: scale(1);
-  }
-}
-
-@keyframes gwBurstOut {
-  0% {
-    transform: scale(0.55);
-    opacity: 0;
-  }
-  18% {
-    opacity: 0.9;
-  }
-  100% {
-    transform: scale(1.75);
-    opacity: 0;
-  }
-}
-
-@keyframes gwBurstIn {
-  0% {
-    transform: scale(1.6);
-    opacity: 0.55;
-  }
-  100% {
-    transform: scale(0.5);
-    opacity: 0;
-  }
-}
-
-@keyframes gwFlash {
-  0% {
-    opacity: 0;
-  }
-  22% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes gwSweep {
-  0% {
-    transform: translateX(-140%);
-    opacity: 0;
-  }
-  12% {
-    opacity: 1;
-  }
-  100% {
-    transform: translateX(140%);
-    opacity: 0;
+    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
   }
 }
 
@@ -200,22 +160,28 @@
     transform: scale(1);
   }
   30% {
-    transform: scale(2.1);
-    box-shadow: 0 0 18px rgba(165, 243, 252, 1);
+    transform: scale(2.4);
+    box-shadow: 0 0 22px rgba(103, 232, 249, 0.95), 0 0 44px rgba(16, 185, 129, 0.5);
   }
   100% {
     transform: scale(1);
   }
 }
 
+/* 文案揭示：左→右 clip 擦入 + 轻微位移，比模糊更利落 */
 @keyframes gwTextIn {
   0% {
-    filter: blur(5px);
-    transform: scale(0.9);
+    clip-path: inset(0 100% 0 0);
+    transform: translateX(-6px);
+    opacity: 0;
+  }
+  60% {
+    opacity: 1;
   }
   100% {
-    filter: blur(0);
-    transform: scale(1);
+    clip-path: inset(0 -2% 0 0);
+    transform: none;
+    opacity: 1;
   }
 }
 
@@ -450,87 +416,36 @@
   animation: spin 0.7s linear infinite;
 }
 
-/* —— 点火 / 熄止编排：收缩→爆开→冲击环→ bloom →掠光→核心 flare —— */
+/* —— 点火 / 熄止编排：粒子引擎见 components/IgnitionFx.jsx，CSS 负责胶囊本体编排 —— */
 .pill.gw.ignite {
-  animation: gwIgnite 0.82s var(--ease);
+  animation: gwIgnite 0.95s var(--ease);
 }
 
 .pill.gw.collapse {
   animation: gwCollapse 0.62s var(--ease);
 }
 
-.gw-burst,
-.gw-flash {
+/* 粒子层：覆盖顶栏并向上下溢出，能量辐射到内容区边缘；不拦截点击 */
+.gw-fx {
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
+  top: -96px;
+  left: -12px;
+  width: calc(100% + 24px);
+  height: calc(100% + 192px);
+  z-index: 40;
   pointer-events: none;
-  opacity: 0;
-}
-
-.gw-sweep {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  overflow: hidden;
-}
-
-.gw-burst {
-  border: 2px solid rgba(103, 232, 249, 0.85);
-  box-shadow: 0 0 18px rgba(16, 185, 129, 0.5), inset 0 0 12px rgba(103, 232, 249, 0.35);
-}
-
-.gw-flash {
-  background: radial-gradient(
-    circle at 20% 50%,
-    rgba(240, 254, 255, 0.95),
-    rgba(103, 232, 249, 0.5) 34%,
-    rgba(16, 185, 129, 0.22) 58%,
-    transparent 78%
-  );
-}
-
-.gw-sweep::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    100deg,
-    transparent 30%,
-    rgba(255, 255, 255, 0.5) 48%,
-    rgba(165, 243, 252, 0.65) 52%,
-    transparent 70%
-  );
-  transform: translateX(-140%);
-}
-
-.pill.gw.ignite .gw-burst {
-  animation: gwBurstOut 0.7s var(--ease) 0.1s;
-}
-
-.pill.gw.collapse .gw-burst {
-  animation: gwBurstIn 0.5s var(--ease);
-}
-
-.pill.gw.ignite .gw-flash {
-  animation: gwFlash 0.6s var(--ease) 0.1s;
-}
-
-.pill.gw.collapse .gw-flash {
-  animation: gwFlash 0.4s var(--ease);
-}
-
-.pill.gw.ignite .gw-sweep::before {
-  animation: gwSweep 0.62s var(--ease) 0.12s;
 }
 
 .pill.gw.on.ignite .gw-orb b {
-  animation: gwFlare 0.7s var(--ease);
+  animation: gwFlare 0.8s var(--ease);
 }
 
 .pill.gw.ignite .gw-text-on {
-  animation: gwTextIn 0.55s var(--ease) 0.1s;
+  animation: gwTextIn 0.5s var(--ease) 0.16s;
+}
+
+.pill.gw.ignite .pill-action .act-on {
+  animation: gwTextIn 0.5s var(--ease) 0.2s;
 }
 
 /* —— 自动领取胶囊 —— */
@@ -603,9 +518,6 @@
   .gw-rings i,
   .gw-orb b,
   .gw-text-on,
-  .gw-burst,
-  .gw-flash,
-  .gw-sweep::before,
   .auto-live,
   .auto-live::after,
   .spinner {

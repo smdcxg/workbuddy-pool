@@ -3,6 +3,7 @@ import { AppCtx } from "./lib/app-context.js";
 import { AnimatePresence, EASE, motion } from "./lib/motion.jsx";
 import { Api, desktopNotify, onEvent, waitForRuntime } from "./lib/wails.js";
 import { fmtCredit } from "./lib/format.js";
+import IgnitionFx from "./components/IgnitionFx.jsx";
 import Overview from "./pages/Overview.jsx";
 import Accounts from "./pages/Accounts.jsx";
 import Gateway from "./pages/Gateway.jsx";
@@ -132,13 +133,17 @@ export default function App() {
 
   // 网关开关的「点火 / 熄止」编排动画：仅在状态真正翻转时播放一次。
   const [gwFx, setGwFx] = useState("");
+  const [fxTick, setFxTick] = useState(null);
+  const gwPillRef = useRef(null);
   const prevRunning = useRef(null);
   useEffect(() => {
     const prev = prevRunning.current;
     prevRunning.current = running;
     if (prev === null || prev === running) return;
-    setGwFx(running ? "ignite" : "collapse");
-    const t = setTimeout(() => setGwFx(""), 900);
+    const mode = running ? "ignite" : "collapse";
+    setGwFx(mode);
+    setFxTick((t) => ({ seq: (t?.seq || 0) + 1, mode }));
+    const t = setTimeout(() => setGwFx(""), 950);
     return () => clearTimeout(t);
   }, [running]);
 
@@ -166,6 +171,7 @@ export default function App() {
           </nav>
           <div className="top-actions">
             <button
+              ref={gwPillRef}
               type="button"
               className={"pill gw " + (running ? "on" : "off") + (gwBusy ? " busy" : "") + (gwFx ? " " + gwFx : "")}
               onClick={toggleGateway}
@@ -174,9 +180,6 @@ export default function App() {
             >
               <span className="gw-aura" aria-hidden="true" />
               <span className="gw-live" aria-hidden="true" />
-              <span className="gw-burst" aria-hidden="true" />
-              <span className="gw-flash" aria-hidden="true" />
-              <span className="gw-sweep" aria-hidden="true" />
               <span className="gw-orb" aria-hidden="true">
                 <span className="gw-rings">
                   <i />
@@ -211,6 +214,7 @@ export default function App() {
               {st ? `${st.enabledCount}/${st.accountCount} 启用 · ${fmtCredit(st.creditsTotal)} 积分` : ""}
             </span>
           </div>
+          <IgnitionFx tick={fxTick} anchorRef={gwPillRef} />
         </header>
 
         <main className="content">

@@ -7,6 +7,7 @@
 }
 
 .topbar {
+  position: relative;
   flex: 0 0 var(--topbar-h);
   display: grid;
   /* 菜单居中于品牌与右侧操作之间，但左右留白按 1.2:0.8 分配，使其略微偏右、更贴合视觉重心 */
