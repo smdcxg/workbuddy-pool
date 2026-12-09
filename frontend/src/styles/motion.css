@@ -109,6 +109,116 @@
   }
 }
 
+/* 点火：先收缩蓄力，再爆开回弹 */
+@keyframes gwIgnite {
+  0% {
+    transform: scale(1);
+  }
+  16% {
+    transform: scale(0.8, 0.84);
+  }
+  44% {
+    transform: scale(1.1, 1.07);
+  }
+  68% {
+    transform: scale(0.97, 0.985);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* 熄止：轻微吸气后内塌回弹 */
+@keyframes gwCollapse {
+  0% {
+    transform: scale(1);
+  }
+  26% {
+    transform: scale(1.05, 1.03);
+  }
+  58% {
+    transform: scale(0.84, 0.88);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes gwBurstOut {
+  0% {
+    transform: scale(0.55);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+@keyframes gwBurstIn {
+  0% {
+    transform: scale(1.6);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+}
+
+@keyframes gwFlash {
+  0% {
+    opacity: 0;
+  }
+  22% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes gwSweep {
+  0% {
+    transform: translateX(-140%);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(140%);
+    opacity: 0;
+  }
+}
+
+@keyframes gwFlare {
+  0% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(2.1);
+    box-shadow: 0 0 18px rgba(165, 243, 252, 1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes gwTextIn {
+  0% {
+    filter: blur(5px);
+    transform: scale(0.9);
+  }
+  100% {
+    filter: blur(0);
+    transform: scale(1);
+  }
+}
+
 /* 状态胶囊：开/关是分层淡入淡出的过渡，而不是瞬间换装 */
 .pill {
   position: relative;
@@ -340,6 +450,89 @@
   animation: spin 0.7s linear infinite;
 }
 
+/* —— 点火 / 熄止编排：收缩→爆开→冲击环→ bloom →掠光→核心 flare —— */
+.pill.gw.ignite {
+  animation: gwIgnite 0.82s var(--ease);
+}
+
+.pill.gw.collapse {
+  animation: gwCollapse 0.62s var(--ease);
+}
+
+.gw-burst,
+.gw-flash {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.gw-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.gw-burst {
+  border: 2px solid rgba(103, 232, 249, 0.85);
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.5), inset 0 0 12px rgba(103, 232, 249, 0.35);
+}
+
+.gw-flash {
+  background: radial-gradient(
+    circle at 20% 50%,
+    rgba(240, 254, 255, 0.95),
+    rgba(103, 232, 249, 0.5) 34%,
+    rgba(16, 185, 129, 0.22) 58%,
+    transparent 78%
+  );
+}
+
+.gw-sweep::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.5) 48%,
+    rgba(165, 243, 252, 0.65) 52%,
+    transparent 70%
+  );
+  transform: translateX(-140%);
+}
+
+.pill.gw.ignite .gw-burst {
+  animation: gwBurstOut 0.7s var(--ease) 0.1s;
+}
+
+.pill.gw.collapse .gw-burst {
+  animation: gwBurstIn 0.5s var(--ease);
+}
+
+.pill.gw.ignite .gw-flash {
+  animation: gwFlash 0.6s var(--ease) 0.1s;
+}
+
+.pill.gw.collapse .gw-flash {
+  animation: gwFlash 0.4s var(--ease);
+}
+
+.pill.gw.ignite .gw-sweep::before {
+  animation: gwSweep 0.62s var(--ease) 0.12s;
+}
+
+.pill.gw.on.ignite .gw-orb b {
+  animation: gwFlare 0.7s var(--ease);
+}
+
+.pill.gw.ignite .gw-text-on {
+  animation: gwTextIn 0.55s var(--ease) 0.1s;
+}
+
 /* —— 自动领取胶囊 —— */
 .pill.auto.on {
   border-color: transparent;
@@ -410,6 +603,9 @@
   .gw-rings i,
   .gw-orb b,
   .gw-text-on,
+  .gw-burst,
+  .gw-flash,
+  .gw-sweep::before,
   .auto-live,
   .auto-live::after,
   .spinner {

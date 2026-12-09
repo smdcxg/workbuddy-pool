@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppCtx } from "./lib/app-context.js";
 import { AnimatePresence, EASE, motion } from "./lib/motion.jsx";
 import { Api, desktopNotify, onEvent, waitForRuntime } from "./lib/wails.js";
@@ -130,6 +130,18 @@ export default function App() {
   const running = !!st?.running;
   const auto = !!st?.autoCheckin;
 
+  // 网关开关的「点火 / 熄止」编排动画：仅在状态真正翻转时播放一次。
+  const [gwFx, setGwFx] = useState("");
+  const prevRunning = useRef(null);
+  useEffect(() => {
+    const prev = prevRunning.current;
+    prevRunning.current = running;
+    if (prev === null || prev === running) return;
+    setGwFx(running ? "ignite" : "collapse");
+    const t = setTimeout(() => setGwFx(""), 900);
+    return () => clearTimeout(t);
+  }, [running]);
+
   return (
     <AppCtx.Provider value={ctx}>
       <div className="app">
@@ -155,13 +167,16 @@ export default function App() {
           <div className="top-actions">
             <button
               type="button"
-              className={"pill gw " + (running ? "on" : "off") + (gwBusy ? " busy" : "")}
+              className={"pill gw " + (running ? "on" : "off") + (gwBusy ? " busy" : "") + (gwFx ? " " + gwFx : "")}
               onClick={toggleGateway}
               disabled={gwBusy}
               title="启动 / 停止统一网关"
             >
               <span className="gw-aura" aria-hidden="true" />
               <span className="gw-live" aria-hidden="true" />
+              <span className="gw-burst" aria-hidden="true" />
+              <span className="gw-flash" aria-hidden="true" />
+              <span className="gw-sweep" aria-hidden="true" />
               <span className="gw-orb" aria-hidden="true">
                 <span className="gw-rings">
                   <i />
