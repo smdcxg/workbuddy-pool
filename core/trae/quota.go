@@ -128,29 +128,70 @@ func (m *Manager) RefreshCredits(ctx context.Context) []CreditResult {
 		if a.Disabled || ctx.Err() != nil {
 			continue
 		}
-		rec := CreditResult{ID: a.ID, Email: a.Email, Credits: -1}
-		tok, err := m.resolveToken(&a)
-		if err != nil {
-			rec.Error = err.Error()
-			out = append(out, rec)
-			continue
-		}
-		q, err := m.queryQuota(ctx, a, tok.token)
-		if err != nil {
-			rec.Error = err.Error()
+		out = append(out, m.refreshOne(ctx, a, false))
+	}
+	return out
+}
+
+// refreshOne 重查单个账号的积分快照。keepOnErr 为真时查询失败保留上一次成功快照，
+// 供后台轮询/请求后增量刷新使用，避免瞬时网络错误把界面上的积分抹成「查询失败」。
+func (m *Manager) refreshOne(ctx context.Context, a Account, keepOnErr bool) CreditResult {
+	rec := CreditResult{ID: a.ID, Email: a.Email, Credits: -1}
+	tok, err := m.resolveToken(&a)
+	if err != nil {
+		rec.Error = err.Error()
+		return rec
+	}
+	q, err := m.queryQuota(ctx, a, tok.token)
+	if err != nil {
+		rec.Error = err.Error()
+		if !keepOnErr {
 			m.mu.Lock()
 			m.quotas[a.ID] = Quota{OK: false, Message: err.Error(), UpdatedAt: time.Now().Unix()}
 			m.mu.Unlock()
-			out = append(out, rec)
-			continue
 		}
-		m.mu.Lock()
-		m.quotas[a.ID] = q
-		m.mu.Unlock()
-		rec.Credits = float64(q.Remaining)
-		out = append(out, rec)
+		return rec
 	}
-	return out
+	m.mu.Lock()
+	m.quotas[a.ID] = q
+	m.mu.Unlock()
+	rec.Credits = float64(q.Remaining)
+	return rec
+}
+
+// creditTouchInterval 是请求成功后按账号增量刷新的最小间隔。
+const creditTouchInterval = 30 * time.Second
+
+// TouchCredits 在请求成功后按账号节流地异步重查积分快照（只读），让「可用积分」跟上消耗。
+func (m *Manager) TouchCredits(id string) {
+	if id == "" {
+		return
+	}
+	m.mu.Lock()
+	if last, ok := m.quotaTouched[id]; ok && time.Since(last) < creditTouchInterval {
+		m.mu.Unlock()
+		return
+	}
+	var acct Account
+	found := false
+	for _, a := range m.accounts {
+		if a.ID == id {
+			acct = a
+			found = true
+			break
+		}
+	}
+	if !found || acct.Disabled {
+		m.mu.Unlock()
+		return
+	}
+	m.quotaTouched[id] = time.Now()
+	m.mu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		m.refreshOne(ctx, acct, true)
+	}()
 }
 
 func (m *Manager) CreditFor(id string) (Quota, bool) {

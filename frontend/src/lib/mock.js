@@ -65,7 +65,7 @@ const accounts = [
     addedAt: "2026-11-25T14:12:00+08:00", accessTTLDays: 12.0, refreshTTLDays: 30, coolingSeconds: 0,
     invalid: false, credits: 1221, baseCredits: 500, bonusCredits: 0, addonCredits: 0, benefitCredit: 721,
     quotaTotal: 1300, quotaUsed: 78, plan: "Credits", isPaid: true, todayCheckedIn: true, streakDays: 1,
-    dailyCredit: 100,
+    dailyCredit: 100, creditsAt: new Date(Date.now() - 45000).toISOString(),
   },
 ];
 

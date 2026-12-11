@@ -261,10 +261,16 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		if key != "" {
 			w.Header().Set("X-WorkBuddy-Account", key)
 		}
+		var succeeded bool
 		if req.Stream {
-			s.relayStream(w, resp, req.Model, acct)
+			succeeded = s.relayStream(w, resp, req.Model, acct)
 		} else {
-			s.aggregate(w, resp, req.Model)
+			succeeded = s.aggregate(w, resp, req.Model)
+		}
+		if succeeded {
+			if t, isToucher := s.Pool.(interface{ TouchCredits(string) }); isToucher {
+				t.TouchCredits(key)
+			}
 		}
 		return
 	}
@@ -581,7 +587,7 @@ func visibleTraeText(text string) string {
 	return ""
 }
 
-func (s *Server) relayStream(w http.ResponseWriter, resp *http.Response, model string, acct *Account) {
+func (s *Server) relayStream(w http.ResponseWriter, resp *http.Response, model string, acct *Account) bool {
 	defer resp.Body.Close()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -591,8 +597,9 @@ func (s *Server) relayStream(w http.ResponseWriter, resp *http.Response, model s
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, 500, "streaming_unsupported", "客户端不支持流式响应")
-		return
+		return false
 	}
+	succeeded := true
 	st := newStreamState(w, model)
 	st.flusher = flusher
 	st.sentRole = false
@@ -607,6 +614,7 @@ func (s *Server) relayStream(w http.ResponseWriter, resp *http.Response, model s
 				b, _ := json.Marshal(map[string]any{"error": map[string]any{"message": firstNonEmpty(ev.Message, fmt.Sprintf("Trae 业务错误 %d", codeNum)), "type": "upstream_error", "code": codeNum}})
 				_, _ = w.Write([]byte("data: " + string(b) + "\n\n"))
 				flusher.Flush()
+				succeeded = false
 				return true
 			}
 		}
@@ -700,9 +708,10 @@ func (s *Server) relayStream(w http.ResponseWriter, resp *http.Response, model s
 	st.chunk(map[string]any{}, st.finish, st.usage)
 	_, _ = w.Write([]byte("data: [DONE]\n\n"))
 	flusher.Flush()
+	return succeeded
 }
 
-func (s *Server) aggregate(w http.ResponseWriter, resp *http.Response, model string) {
+func (s *Server) aggregate(w http.ResponseWriter, resp *http.Response, model string) bool {
 	defer resp.Body.Close()
 	var content, reasoning strings.Builder
 	finish := "stop"
@@ -818,7 +827,7 @@ func (s *Server) aggregate(w http.ResponseWriter, resp *http.Response, model str
 			errMsg = "Trae 上游拒绝请求"
 		}
 		writeError(w, status, "upstream_error", fmt.Sprintf("%s (Trae code %d)", errMsg, errCode))
-		return
+		return false
 	}
 	message := map[string]any{"role": "assistant", "content": content.String()}
 	if reasoning.Len() > 0 {
@@ -844,6 +853,7 @@ func (s *Server) aggregate(w http.ResponseWriter, resp *http.Response, model str
 		"choices": []any{map[string]any{"index": 0, "message": message, "finish_reason": finish}},
 		"usage":   usage,
 	})
+	return true
 }
 
 func str(v any) string {

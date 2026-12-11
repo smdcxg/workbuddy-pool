@@ -117,6 +117,9 @@ func (a *App) Startup(ctx context.Context) {
 	if a.wb.AutoCheckinEnabled() {
 		a.startQoderAutoClaim()
 	}
+	if a.tr != nil {
+		a.tr.StartCreditsLoop()
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
@@ -180,6 +183,9 @@ func (a *App) Shutdown(ctx context.Context) {
 	}
 	a.capMu.Unlock()
 	a.stopQoderAutoClaim()
+	if a.tr != nil {
+		a.tr.StopCreditsLoop()
+	}
 	if a.hub != nil {
 		wctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		_ = a.hub.Stop(wctx)

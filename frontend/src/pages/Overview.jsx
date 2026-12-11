@@ -15,6 +15,11 @@ const RANGES = [
 
 const clip = (s, n = 16) => (!s ? "" : s.length > n ? s.slice(0, n) + "…" : s);
 const clockOf = (s) => String(s || "").split(" ").pop();
+const snapAt = (s) => {
+  if (!s) return "";
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("zh-CN", { hour12: false });
+};
 
 const acctName = (a) => a.nickname || shortId(a.userId || a.id, 12);
 const acctColor = (a) => CHART_COLORS[a.platform] || CHART_COLORS.series[0];
@@ -367,6 +372,7 @@ export default function Overview() {
                       <div className="mute" style={{ fontSize: "var(--fs-xs)" }}>
                         {current.plan || "—"}
                         {current.coolingSeconds > 0 ? ` · 冷却 ${current.coolingSeconds}s` : ""}
+                        {snapAt(current.creditsAt) ? ` · 积分快照 ${snapAt(current.creditsAt)}` : ""}
                       </div>
                     </div>
                     {checkinTag(current)}

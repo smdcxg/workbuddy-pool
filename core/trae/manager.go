@@ -38,6 +38,10 @@ type Manager struct {
 	clients  map[string]*http.Client
 	wireFn   map[string]string
 
+	quotaTouched map[string]time.Time
+	creditsStop  chan struct{}
+	lastCredits  float64
+
 	gw *gateway.Server
 }
 
@@ -72,6 +76,8 @@ func NewManager(dataDir string, logf func(string, ...any), st *store.Store) (*Ma
 		tokCache: map[string]gwToken{},
 		clients:  map[string]*http.Client{},
 		wireFn:   map[string]string{},
+
+		quotaTouched: map[string]time.Time{},
 	}
 	if err := m.load(); err != nil {
 		logf("加载 Trae 号池失败: %v", err)
