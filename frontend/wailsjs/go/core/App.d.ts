@@ -108,6 +108,8 @@ export function WorkBuddyRegenerateLanKey():Promise<string>;
 
 export function WorkBuddyReloadAccounts():Promise<void>;
 
+export function WorkBuddyRequestDetail(arg1:number):Promise<hub.RequestDetail>;
+
 export function WorkBuddySetActiveAccount(arg1:string):Promise<void>;
 
 export function WorkBuddySetAutoCheckin(arg1:boolean):Promise<void>;

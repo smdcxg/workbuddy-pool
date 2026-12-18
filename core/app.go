@@ -438,6 +438,11 @@ func (a *App) WorkBuddySetRequireKeyLoopback(enabled bool) (string, error) {
 // WorkBuddyRecentRequests 返回统一网关最近请求记录（内存，重启清空）。
 func (a *App) WorkBuddyRecentRequests() []hub.ChatRecord { return a.hub.RecentRequests() }
 
+// WorkBuddyRequestDetail 返回某条请求记录的详情（请求/响应正文，超长已截断）。
+func (a *App) WorkBuddyRequestDetail(id int64) (*hub.RequestDetail, error) {
+	return a.hub.RequestDetail(id)
+}
+
 // WorkBuddyUsage 返回最近 days 天的用量与费用估算。
 func (a *App) WorkBuddyUsage(days int) []hub.UsageDay { return a.hub.Usage(days) }
 

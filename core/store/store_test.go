@@ -166,6 +166,72 @@ func TestRequestsCappedAndOrdered(t *testing.T) {
 	}
 }
 
+func TestRequestDetailRoundTripAndPrune(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	base := time.Now()
+	for i := 0; i < 4; i++ {
+		if err := s.AddRequest(Request{
+			At: base.Add(time.Duration(i) * time.Second), Model: "m", Platform: "wb", Status: 200,
+			ReqText: `{"model":"m"}`, ReqSize: 4096, ReqTrunc: i == 3,
+			RespText: `{"content":"hi"}`, RespSize: 15, RespKind: "json",
+		}, 2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := s.RecentRequests(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].ID == 0 || list[1].ID == 0 {
+		t.Fatalf("列表应带 ID 且只留 2 条: %+v", list)
+	}
+	d, err := s.RequestDetail(list[0].ID)
+	if err != nil || d == nil {
+		t.Fatalf("RequestDetail: %v %v", d, err)
+	}
+	if d.ReqText != `{"model":"m"}` || d.ReqSize != 4096 || !d.ReqTrunc || d.RespText != `{"content":"hi"}` || d.RespKind != "json" {
+		t.Fatalf("详情字段还原不对: %+v", d)
+	}
+	// 旧记录的正文随日志一起被清理
+	old := list[1].ID - 1
+	if old > 0 {
+		if gone, err := s.RequestDetail(old); err != nil || gone != nil {
+			t.Fatalf("被裁剪的日志不应再查到: %+v %v", gone, err)
+		}
+	}
+	var orphan int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM request_details WHERE request_id NOT IN (SELECT id FROM requests)`).Scan(&orphan); err != nil {
+		t.Fatal(err)
+	}
+	if orphan != 0 {
+		t.Fatalf("裁剪后仍有孤儿正文 %d 条", orphan)
+	}
+	if err := s.ClearRequests(); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM request_details`).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 0 {
+		t.Fatalf("清空后正文表应无数据，剩 %d", left)
+	}
+	// 老日志没有正文行：详情仍可读出，正文为空
+	if err := s.AddRequest(Request{At: time.Now(), Model: "old", Status: 200}, 2); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ = s.RecentRequests(1); len(list) != 1 {
+		t.Fatalf("应写入 1 条: %+v", list)
+	} else if old, err := s.RequestDetail(list[0].ID); err != nil || old == nil || old.Model != "old" || old.ReqText != "" || old.RespText != "" || old.RespKind != "" {
+		t.Fatalf("无正文的日志详情不对: %+v %v", old, err)
+	}
+}
+
 func TestImportOnceRunsOnlyFirstTime(t *testing.T) {
 	s, err := Open(t.TempDir())
 	if err != nil {

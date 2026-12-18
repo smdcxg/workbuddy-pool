@@ -70,6 +70,7 @@ export namespace core {
 export namespace hub {
 	
 	export class ChatRecord {
+	    id?: number;
 	    at: string;
 	    model: string;
 	    native?: string;
@@ -80,6 +81,7 @@ export namespace hub {
 	    promptTokens?: number;
 	    completionTokens?: number;
 	    totalTokens?: number;
+	    estimated?: boolean;
 	    stream?: boolean;
 	    error?: string;
 	
@@ -89,6 +91,7 @@ export namespace hub {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
 	        this.at = source["at"];
 	        this.model = source["model"];
 	        this.native = source["native"];
@@ -99,6 +102,7 @@ export namespace hub {
 	        this.promptTokens = source["promptTokens"];
 	        this.completionTokens = source["completionTokens"];
 	        this.totalTokens = source["totalTokens"];
+	        this.estimated = source["estimated"];
 	        this.stream = source["stream"];
 	        this.error = source["error"];
 	    }
@@ -161,6 +165,58 @@ export namespace hub {
 	        this.platforms = source["platforms"];
 	    }
 	}
+	export class RequestDetail {
+	    id?: number;
+	    at: string;
+	    model: string;
+	    native?: string;
+	    platform?: string;
+	    account?: string;
+	    status: number;
+	    durationMs: number;
+	    promptTokens?: number;
+	    completionTokens?: number;
+	    totalTokens?: number;
+	    estimated?: boolean;
+	    stream?: boolean;
+	    error?: string;
+	    reqText?: string;
+	    reqSize?: number;
+	    reqTrunc?: boolean;
+	    respText?: string;
+	    respSize?: number;
+	    respTrunc?: boolean;
+	    respKind?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RequestDetail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.at = source["at"];
+	        this.model = source["model"];
+	        this.native = source["native"];
+	        this.platform = source["platform"];
+	        this.account = source["account"];
+	        this.status = source["status"];
+	        this.durationMs = source["durationMs"];
+	        this.promptTokens = source["promptTokens"];
+	        this.completionTokens = source["completionTokens"];
+	        this.totalTokens = source["totalTokens"];
+	        this.estimated = source["estimated"];
+	        this.stream = source["stream"];
+	        this.error = source["error"];
+	        this.reqText = source["reqText"];
+	        this.reqSize = source["reqSize"];
+	        this.reqTrunc = source["reqTrunc"];
+	        this.respText = source["respText"];
+	        this.respSize = source["respSize"];
+	        this.respTrunc = source["respTrunc"];
+	        this.respKind = source["respKind"];
+	    }
+	}
 	export class UsageRow {
 	    platform: string;
 	    model: string;
@@ -168,6 +224,7 @@ export namespace hub {
 	    promptTokens: number;
 	    completionTokens: number;
 	    totalTokens: number;
+	    estimated?: boolean;
 	    cost: number;
 	
 	    static createFrom(source: any = {}) {
@@ -182,6 +239,7 @@ export namespace hub {
 	        this.promptTokens = source["promptTokens"];
 	        this.completionTokens = source["completionTokens"];
 	        this.totalTokens = source["totalTokens"];
+	        this.estimated = source["estimated"];
 	        this.cost = source["cost"];
 	    }
 	}
@@ -191,6 +249,7 @@ export namespace hub {
 	    promptTokens: number;
 	    completionTokens: number;
 	    totalTokens: number;
+	    estimated?: boolean;
 	    cost: number;
 	    rows: UsageRow[];
 	
@@ -205,6 +264,7 @@ export namespace hub {
 	        this.promptTokens = source["promptTokens"];
 	        this.completionTokens = source["completionTokens"];
 	        this.totalTokens = source["totalTokens"];
+	        this.estimated = source["estimated"];
 	        this.cost = source["cost"];
 	        this.rows = this.convertValues(source["rows"], UsageRow);
 	    }
@@ -678,6 +738,7 @@ export namespace wb {
 	    upstream: string;
 	    secretsPath: string;
 	    accountsPath: string;
+	    storePath?: string;
 	    secretsOK: boolean;
 	    tokenExp?: string;
 	    tokenTTLDays: number;
@@ -723,6 +784,7 @@ export namespace wb {
 	        this.upstream = source["upstream"];
 	        this.secretsPath = source["secretsPath"];
 	        this.accountsPath = source["accountsPath"];
+	        this.storePath = source["storePath"];
 	        this.secretsOK = source["secretsOK"];
 	        this.tokenExp = source["tokenExp"];
 	        this.tokenTTLDays = source["tokenTTLDays"];

@@ -24,6 +24,7 @@ type ModelPrice struct {
 
 // ChatRecord 是统一网关最近一次请求的记录（内存环，重启清空）。
 type ChatRecord struct {
+	ID         int64  `json:"id,omitempty"`
 	At         string `json:"at"`
 	Model      string `json:"model"`
 	Native     string `json:"native,omitempty"`
@@ -37,6 +38,27 @@ type ChatRecord struct {
 	Estimated  bool   `json:"estimated,omitempty"`
 	Stream     bool   `json:"stream,omitempty"`
 	Err        string `json:"error,omitempty"`
+
+	// 请求/响应正文只在详情接口返回，不随列表下发。
+	ReqText   string `json:"-"`
+	ReqSize   int    `json:"-"`
+	ReqTrunc  bool   `json:"-"`
+	RespText  string `json:"-"`
+	RespSize  int    `json:"-"`
+	RespTrunc bool   `json:"-"`
+	RespKind  string `json:"-"`
+}
+
+// RequestDetail 是单条请求的详情：日志字段 + 请求/响应正文（超长已截断）。
+type RequestDetail struct {
+	ChatRecord
+	ReqText   string `json:"reqText,omitempty"`
+	ReqSize   int    `json:"reqSize,omitempty"`
+	ReqTrunc  bool   `json:"reqTrunc,omitempty"`
+	RespText  string `json:"respText,omitempty"`
+	RespSize  int    `json:"respSize,omitempty"`
+	RespTrunc bool   `json:"respTrunc,omitempty"`
+	RespKind  string `json:"respKind,omitempty"`
 }
 
 // UsageRow 是按平台+模型聚合的用量行。

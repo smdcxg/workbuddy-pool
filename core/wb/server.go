@@ -503,15 +503,21 @@ func (b *Bridge) handleChat(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if resp.StatusCode == 429 || resp.StatusCode == 402 {
-			drainClose(resp)
+			snippet := drainSnippet(resp)
 			b.pool.cooldown(a.ID, 10*time.Minute)
-			lastErr = fmt.Sprintf("账号 %s 额度不足/限流", shortID(a.ID))
+			lastErr = fmt.Sprintf("账号 %s 额度不足/限流（HTTP %d）", shortID(a.ID), resp.StatusCode)
+			if snippet != "" {
+				lastErr += "：" + snippet
+			}
 			continue
 		}
 		if resp.StatusCode >= 500 {
-			drainClose(resp)
+			snippet := drainSnippet(resp)
 			b.pool.cooldown(a.ID, 30*time.Second)
 			lastErr = fmt.Sprintf("账号 %s 上游 %d", shortID(a.ID), resp.StatusCode)
+			if snippet != "" {
+				lastErr += "：" + snippet
+			}
 			continue
 		}
 		if resp.StatusCode != 200 {
@@ -550,10 +556,86 @@ func (b *Bridge) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if lastErr == "" {
-		lastErr = "号池里没有可用账号（全部停用/冷却/失效），请检查 WorkBuddy 页"
+		lastErr = b.noAccountReason()
 	}
 	b.recordRequest("", false, lastErr)
 	openAIError(w, http.StatusServiceUnavailable, lastErr, "no_account_available")
+}
+
+// noAccountReason 解释为什么一个可用账号都选不出来：优先指出全部冷却中及其最早恢复时间。
+func (b *Bridge) noAccountReason() string {
+	views := b.pool.Views()
+	if len(views) == 0 {
+		return "号池为空：请到 WorkBuddy 页「从本机导入」或添加账号"
+	}
+	cooling, minCool := 0, 0
+	for _, v := range views {
+		if v.CoolingSeconds > 0 {
+			cooling++
+			if minCool == 0 || v.CoolingSeconds < minCool {
+				minCool = v.CoolingSeconds
+			}
+		}
+	}
+	if cooling == len(views) {
+		return fmt.Sprintf("号池里没有可用账号：%d 个账号冷却中，约 %d 秒后恢复", cooling, minCool)
+	}
+	return "号池里没有可用账号（全部停用/冷却/失效），请检查 WorkBuddy 页"
+}
+
+// drainSnippet 读完并关闭响应体，截取一小段用于错误提示（优先取 JSON 里的 message）。
+func drainSnippet(resp *http.Response) string {
+	if resp == nil || resp.Body == nil {
+		return ""
+	}
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<10))
+	resp.Body.Close()
+	return errSnippet(raw)
+}
+
+// errSnippet 从上游错误响应里取可读摘要：JSON 的 error.message / message / msg，否则压平原文。
+func errSnippet(raw []byte) string {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return ""
+	}
+	var env struct {
+		Error   json.RawMessage `json:"error"`
+		Message string          `json:"message"`
+		Msg     string          `json:"msg"`
+	}
+	if json.Unmarshal(raw, &env) == nil {
+		if m := strings.TrimSpace(env.Message); m != "" {
+			return clipHint(m)
+		}
+		if m := strings.TrimSpace(env.Msg); m != "" {
+			return clipHint(m)
+		}
+		if len(env.Error) > 0 {
+			var obj struct {
+				Message string `json:"message"`
+				Code    any    `json:"code"`
+			}
+			if json.Unmarshal(env.Error, &obj) == nil {
+				if m := strings.TrimSpace(obj.Message); m != "" {
+					return clipHint(m)
+				}
+			}
+			var s string
+			if json.Unmarshal(env.Error, &s) == nil && strings.TrimSpace(s) != "" {
+				return clipHint(s)
+			}
+		}
+	}
+	return clipHint(strings.Join(strings.Fields(string(raw)), " "))
+}
+
+func clipHint(s string) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) > 120 {
+		return string(r[:120]) + "…"
+	}
+	return string(r)
 }
 
 // recordRequest 记录一次网关对话结果：成功按账号计数，失败记录次数与最近原因。

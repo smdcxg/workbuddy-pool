@@ -206,6 +206,10 @@ export function WorkBuddyReloadAccounts() {
   return window['go']['core']['App']['WorkBuddyReloadAccounts']();
 }
 
+export function WorkBuddyRequestDetail(arg1) {
+  return window['go']['core']['App']['WorkBuddyRequestDetail'](arg1);
+}
+
 export function WorkBuddySetActiveAccount(arg1) {
   return window['go']['core']['App']['WorkBuddySetActiveAccount'](arg1);
 }

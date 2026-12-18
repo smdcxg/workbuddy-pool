@@ -3,6 +3,7 @@ import { useApp } from "../lib/app-context.js";
 import { Api } from "../lib/wails.js";
 import { Stagger, StaggerItem, useReducedMotion } from "../lib/motion.jsx";
 import AnimatedNumber from "../components/AnimatedNumber.jsx";
+import RequestDetailModal from "../components/RequestDetail.jsx";
 import { CHART_COLORS, ChartLegend, Donut, ModelBars, RequestsTrend, TokensTrend } from "../components/charts.jsx";
 import { fmtCost, fmtCredit, fmtTokens, fmtWhen, shortId } from "../lib/format.js";
 
@@ -134,6 +135,7 @@ export default function Overview() {
   const [recent, setRecent] = useState([]);
   const [busy, setBusy] = useState("");
   const [switching, setSwitching] = useState("");
+  const [detailId, setDetailId] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -509,14 +511,22 @@ export default function Overview() {
               </div>
             ) : (
               recent.map((r, i) => (
-                <div className="feed-row" key={r.at + "|" + i} title={r.error || r.model}>
+                <button
+                  type="button"
+                  className={"feed-row" + (r.id ? "" : " is-static")}
+                  key={r.id || r.at + "|" + i}
+                  title={r.id ? "点击查看请求 / 返回详情" : r.error || r.model}
+                  onClick={() => {
+                    if (r.id) setDetailId(r.id);
+                  }}
+                >
                   <span className="feed-at">{clockOf(r.at)}</span>
                   <span className="feed-model truncate">{r.model}</span>
                   <span className="feed-tok">
                     {r.totalTokens ? fmtTokens(r.totalTokens) + (r.estimated ? " ≈" : "") : "—"}
                   </span>
                   {statusTag(r)}
-                </div>
+                </button>
               ))
             )}
           </div>
@@ -692,7 +702,14 @@ export default function Overview() {
                 </thead>
                 <tbody>
                   {recent.slice(0, 8).map((r, i) => (
-                    <tr key={r.at + "|" + i}>
+                    <tr
+                      key={r.id || r.at + "|" + i}
+                      className={r.id ? "row-click" : ""}
+                      title={r.id ? "点击查看请求 / 返回详情" : r.error || ""}
+                      onClick={() => {
+                        if (r.id) setDetailId(r.id);
+                      }}
+                    >
                       <td className="nowrap mute">{r.at}</td>
                       <td className="truncate" style={{ maxWidth: 180 }} title={r.model}>
                         {r.model}
@@ -745,6 +762,8 @@ export default function Overview() {
           ) : null}
         </div>
       </div>
+
+      <RequestDetailModal id={detailId} onClose={() => setDetailId(null)} />
     </div>
   );
 }

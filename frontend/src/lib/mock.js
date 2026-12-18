@@ -144,15 +144,65 @@ const wbModels = platformModels.workbuddy.map((m) => ({
 }));
 
 const recent = [
-  { at: clock(1), model: "glm-5.4", native: "glm-5.4", platform: "workbuddy", account: "19ed0b…", status: 200, durationMs: 1830, promptTokens: 1204, completionTokens: 356, totalTokens: 1560, stream: true },
-  { at: clock(4), model: "deepseek-v4", native: "DeepSeek-Flash", platform: "qoder", account: "q-6fa2c1", status: 200, durationMs: 2640, promptTokens: 890, completionTokens: 512, totalTokens: 1402, stream: true, estimated: true },
-  { at: clock(9), model: "glm-cheap", native: "glm-5.3-flash", platform: "workbuddy", account: "c4728c…", status: 200, durationMs: 990, promptTokens: 340, completionTokens: 128, totalTokens: 468 },
-  { at: clock(12), model: "no-such-model-xyz", platform: "", account: "", status: 0, durationMs: 4, totalTokens: 0, error: "未知模型: no-such-model-xyz" },
-  { at: clock(18), model: "deepseek-v4", native: "deepseek-v4.1-flash", platform: "trae", account: "t-91c3ab", status: 429, durationMs: 310, totalTokens: 0, error: "trae HTTP 429" },
-  { at: clock(26), model: "glm-5.4", native: "glm-5.4", platform: "workbuddy", account: "19ed0b…", status: 200, durationMs: 2210, promptTokens: 780, completionTokens: 640, totalTokens: 1420 },
-  { at: clock(41), model: "Auto", native: "Auto", platform: "qoder", account: "q-6fa2c1", status: 200, durationMs: 1520, promptTokens: 2100, completionTokens: 420, totalTokens: 2520, stream: true },
-  { at: clock(55), model: "glm-5.3-flash", native: "glm-5.3-flash", platform: "trae", account: "t-91c3ab", status: 200, durationMs: 1180, promptTokens: 620, completionTokens: 210, totalTokens: 830, estimated: true },
+  { id: 108, at: clock(1), model: "glm-5.4", native: "glm-5.4", platform: "workbuddy", account: "19ed0b…", status: 200, durationMs: 1830, promptTokens: 1204, completionTokens: 356, totalTokens: 1560, stream: true },
+  { id: 107, at: clock(4), model: "deepseek-v4", native: "DeepSeek-Flash", platform: "qoder", account: "q-6fa2c1", status: 200, durationMs: 2640, promptTokens: 890, completionTokens: 512, totalTokens: 1402, stream: true, estimated: true },
+  { id: 106, at: clock(9), model: "glm-cheap", native: "glm-5.3-flash", platform: "workbuddy", account: "c4728c…", status: 200, durationMs: 990, promptTokens: 340, completionTokens: 128, totalTokens: 468 },
+  { id: 105, at: clock(12), model: "no-such-model-xyz", platform: "", account: "", status: 0, durationMs: 4, totalTokens: 0, error: "未知模型: no-such-model-xyz" },
+  { id: 104, at: clock(18), model: "deepseek-v4", native: "deepseek-v4.1-flash", platform: "trae", account: "t-91c3ab", status: 429, durationMs: 310, totalTokens: 0, error: "trae HTTP 429" },
+  { id: 103, at: clock(26), model: "glm-5.4", native: "glm-5.4", platform: "workbuddy", account: "19ed0b…", status: 200, durationMs: 2210, promptTokens: 780, completionTokens: 640, totalTokens: 1420 },
+  { id: 102, at: clock(41), model: "Auto", native: "Auto", platform: "qoder", account: "q-6fa2c1", status: 200, durationMs: 1520, promptTokens: 2100, completionTokens: 420, totalTokens: 2520, stream: true },
+  { id: 101, at: clock(55), model: "glm-5.3-flash", native: "glm-5.3-flash", platform: "trae", account: "t-91c3ab", status: 200, durationMs: 1180, promptTokens: 620, completionTokens: 210, totalTokens: 830, estimated: true },
 ];
+
+// 请求详情的 mock：按列表记录拼出请求/返回正文（仅 dev 预览用）。
+function requestDetailOf(r) {
+  const messages = [
+    { role: "system", content: "你是一个严谨的编程助手。" },
+    { role: "user", content: "帮我把这个函数改成异步的，并补上错误处理。" },
+  ];
+  if (r.id === 107) {
+    messages.splice(1, 0, { role: "user", content: "（历史上下文）" + "汉".repeat(60) + "…〔已截断，原 30000 字〕" });
+  }
+  const reqText = JSON.stringify({
+    model: r.model,
+    stream: !!r.stream,
+    temperature: 0.7,
+    messages,
+  });
+  let respText = "";
+  let respKind = "";
+  if (r.error) {
+    respKind = "error";
+    respText = JSON.stringify({ error: { message: r.error, type: "upstream_error" } });
+  } else if (r.stream) {
+    respKind = "stream";
+    respText = JSON.stringify({
+      model: r.native || r.model,
+      content: "好的，下面是改造后的异步版本：\n\nasync function load(id) {\n  try {\n    const res = await fetch(`/api/items/${id}`);\n    return await res.json();\n  } catch (err) {\n    console.error(err);\n    return null;\n  }\n}",
+      finish_reason: "stop",
+      chunks: 36,
+      usage: { prompt_tokens: r.promptTokens, completion_tokens: r.completionTokens, total_tokens: r.totalTokens },
+    });
+  } else {
+    respKind = "json";
+    respText = JSON.stringify({
+      id: "chatcmpl-demo-" + r.id,
+      model: r.native || r.model,
+      choices: [{ index: 0, message: { role: "assistant", content: "已处理完成。" }, finish_reason: "stop" }],
+      usage: { prompt_tokens: r.promptTokens, completion_tokens: r.completionTokens, total_tokens: r.totalTokens },
+    });
+  }
+  return {
+    ...r,
+    reqText,
+    reqSize: r.id === 107 ? 423000 : reqText.length + 120,
+    reqTrunc: r.id === 107,
+    respText,
+    respSize: respText.length,
+    respTrunc: false,
+    respKind,
+  };
+}
 
 function usageDay(offset, requests, prompt, completion, cost, rows) {
   return {
@@ -341,6 +391,10 @@ const handlers = {
   // —— 用量 ——
   WorkBuddyUsage: async (days) => usage.slice(0, days || 7),
   WorkBuddyRecentRequests: async () => recent.slice(),
+  WorkBuddyRequestDetail: async (id) => {
+    const r = recent.find((x) => x.id === id);
+    return r ? requestDetailOf(r) : null;
+  },
 
   // —— 账号 ——
   WorkBuddySetActiveAccount: async (id) => {

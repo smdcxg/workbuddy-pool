@@ -109,6 +109,17 @@ CREATE TABLE IF NOT EXISTS requests (
 	err         TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_requests_at ON requests(at DESC);
+
+CREATE TABLE IF NOT EXISTS request_details (
+	request_id INTEGER PRIMARY KEY,
+	req_text   TEXT NOT NULL DEFAULT '',
+	req_size   INTEGER NOT NULL DEFAULT 0,
+	req_trunc  INTEGER NOT NULL DEFAULT 0,
+	resp_text  TEXT NOT NULL DEFAULT '',
+	resp_size  INTEGER NOT NULL DEFAULT 0,
+	resp_trunc INTEGER NOT NULL DEFAULT 0,
+	resp_kind  TEXT NOT NULL DEFAULT ''
+);
 `
 
 func (s *Store) migrate() error {
@@ -321,6 +332,7 @@ func (s *Store) PruneUsage(beforeDay string) error {
 
 // Request 是一次网关请求的日志条目。
 type Request struct {
+	ID         int64
 	At         time.Time
 	Model      string
 	Native     string
@@ -334,35 +346,59 @@ type Request struct {
 	Estimated  bool
 	Stream     bool
 	Err        string
+
+	// 以下为附带的请求/响应正文，只在按 ID 查详情时填充。
+	ReqText   string
+	ReqSize   int
+	ReqTrunc  bool
+	RespText  string
+	RespSize  int
+	RespTrunc bool
+	RespKind  string
 }
 
-// AddRequest 追加一条请求日志，并只保留最近 keep 条。
+// AddRequest 追加一条请求日志（含可选正文），并只保留最近 keep 条。
 func (s *Store) AddRequest(r Request, keep int) error {
 	return s.Tx(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(
+		res, err := tx.Exec(
 			`INSERT INTO requests(at, model, native, platform, account, status, duration_ms,
 			   prompt, completion, total, estimated, stream, err)
 			 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			r.At.UnixMilli(), r.Model, r.Native, r.Platform, r.Account, r.Status, r.DurationMs,
-			r.Prompt, r.Completion, r.Total, boolToInt(r.Estimated), boolToInt(r.Stream), r.Err); err != nil {
+			r.Prompt, r.Completion, r.Total, boolToInt(r.Estimated), boolToInt(r.Stream), r.Err)
+		if err != nil {
 			return err
+		}
+		if r.ReqText != "" || r.RespText != "" || r.ReqSize > 0 || r.RespSize > 0 {
+			id, _ := res.LastInsertId()
+			if _, err := tx.Exec(
+				`INSERT OR REPLACE INTO request_details(request_id, req_text, req_size, req_trunc,
+				   resp_text, resp_size, resp_trunc, resp_kind)
+				 VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
+				id, r.ReqText, r.ReqSize, boolToInt(r.ReqTrunc),
+				r.RespText, r.RespSize, boolToInt(r.RespTrunc), r.RespKind); err != nil {
+				return err
+			}
 		}
 		if keep <= 0 {
 			return nil
 		}
-		_, err := tx.Exec(
-			`DELETE FROM requests WHERE id NOT IN (SELECT id FROM requests ORDER BY id DESC LIMIT ?)`, keep)
+		if _, err := tx.Exec(
+			`DELETE FROM requests WHERE id NOT IN (SELECT id FROM requests ORDER BY id DESC LIMIT ?)`, keep); err != nil {
+			return err
+		}
+		_, err = tx.Exec(`DELETE FROM request_details WHERE request_id NOT IN (SELECT id FROM requests)`)
 		return err
 	})
 }
 
-// RecentRequests 按时间倒序返回最近 limit 条请求日志。
+// RecentRequests 按时间倒序返回最近 limit 条请求日志（不含正文）。
 func (s *Store) RecentRequests(limit int) ([]Request, error) {
 	if limit <= 0 {
 		limit = 100
 	}
 	rows, err := s.db.Query(
-		`SELECT at, model, native, platform, account, status, duration_ms,
+		`SELECT id, at, model, native, platform, account, status, duration_ms,
 		        prompt, completion, total, estimated, stream, err
 		 FROM requests ORDER BY id DESC LIMIT ?`, limit)
 	if err != nil {
@@ -374,7 +410,7 @@ func (s *Store) RecentRequests(limit int) ([]Request, error) {
 		var r Request
 		var at int64
 		var est, stream int
-		if err := rows.Scan(&at, &r.Model, &r.Native, &r.Platform, &r.Account, &r.Status,
+		if err := rows.Scan(&r.ID, &at, &r.Model, &r.Native, &r.Platform, &r.Account, &r.Status,
 			&r.DurationMs, &r.Prompt, &r.Completion, &r.Total, &est, &stream, &r.Err); err != nil {
 			return nil, err
 		}
@@ -386,8 +422,41 @@ func (s *Store) RecentRequests(limit int) ([]Request, error) {
 	return out, rows.Err()
 }
 
-// ClearRequests 清空请求日志。
+// RequestDetail 读取单条请求日志及其附带的请求/响应正文；不存在时返回 (nil, nil)。
+func (s *Store) RequestDetail(id int64) (*Request, error) {
+	var r Request
+	var at int64
+	var est, stream, reqTrunc, respTrunc int
+	err := s.db.QueryRow(
+		`SELECT r.id, r.at, r.model, r.native, r.platform, r.account, r.status, r.duration_ms,
+		        r.prompt, r.completion, r.total, r.estimated, r.stream, r.err,
+		        COALESCE(d.req_text, ''), COALESCE(d.req_size, 0), COALESCE(d.req_trunc, 0),
+		        COALESCE(d.resp_text, ''), COALESCE(d.resp_size, 0), COALESCE(d.resp_trunc, 0),
+		        COALESCE(d.resp_kind, '')
+		 FROM requests r LEFT JOIN request_details d ON d.request_id = r.id
+		 WHERE r.id = ?`, id).Scan(
+		&r.ID, &at, &r.Model, &r.Native, &r.Platform, &r.Account, &r.Status, &r.DurationMs,
+		&r.Prompt, &r.Completion, &r.Total, &est, &stream, &r.Err,
+		&r.ReqText, &r.ReqSize, &reqTrunc, &r.RespText, &r.RespSize, &respTrunc, &r.RespKind)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	r.At = time.UnixMilli(at)
+	r.Estimated = est != 0
+	r.Stream = stream != 0
+	r.ReqTrunc = reqTrunc != 0
+	r.RespTrunc = respTrunc != 0
+	return &r, nil
+}
+
+// ClearRequests 清空请求日志及其正文。
 func (s *Store) ClearRequests() error {
+	if _, err := s.db.Exec(`DELETE FROM request_details`); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(`DELETE FROM requests`)
 	return err
 }

@@ -3,6 +3,7 @@ import { useApp } from "../lib/app-context.js";
 import { Api } from "../lib/wails.js";
 import { Stagger, StaggerItem, useReducedMotion } from "../lib/motion.jsx";
 import AnimatedNumber from "../components/AnimatedNumber.jsx";
+import RequestDetailModal from "../components/RequestDetail.jsx";
 import { CHART_COLORS, ChartLegend, CostBars, Donut, TokensTrend } from "../components/charts.jsx";
 import { fmtCost, fmtTokens } from "../lib/format.js";
 
@@ -39,6 +40,7 @@ export default function Usage() {
   const [logFilter, setLogFilter] = useState("all");
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
+  const [detailId, setDetailId] = useState(null);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -348,7 +350,14 @@ export default function Usage() {
               </thead>
               <tbody>
                 {logs.map((r, i) => (
-                  <tr key={r.at + "|" + i}>
+                  <tr
+                    key={r.id || r.at + "|" + i}
+                    className={r.id ? "row-click" : ""}
+                    title={r.id ? "点击查看请求 / 返回详情" : r.error || ""}
+                    onClick={() => {
+                      if (r.id) setDetailId(r.id);
+                    }}
+                  >
                     <td className="nowrap mute">{r.at}</td>
                     <td className="truncate" style={{ maxWidth: 180 }} title={r.model}>
                       {r.model}
@@ -370,6 +379,8 @@ export default function Usage() {
           </div>
         )}
       </div>
+
+      <RequestDetailModal id={detailId} onClose={() => setDetailId(null)} />
     </div>
   );
 }

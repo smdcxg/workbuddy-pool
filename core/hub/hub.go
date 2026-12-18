@@ -624,7 +624,7 @@ func (h *Hub) SetModelPrices(prices map[string]ModelPrice) error {
 	return err
 }
 
-// RecentRequests 返回最近请求记录（最新在前）。
+// RecentRequests 返回最近请求记录（最新在前），不含请求/响应正文。
 func (h *Hub) RecentRequests() []ChatRecord {
 	if h.st == nil {
 		return nil
@@ -635,23 +635,50 @@ func (h *Hub) RecentRequests() []ChatRecord {
 	}
 	out := make([]ChatRecord, 0, len(list))
 	for _, r := range list {
-		out = append(out, ChatRecord{
-			At:         r.At.Format("01-02 15:04:05"),
-			Model:      r.Model,
-			Native:     r.Native,
-			Platform:   r.Platform,
-			Account:    r.Account,
-			Status:     r.Status,
-			DurationMs: r.DurationMs,
-			Prompt:     r.Prompt,
-			Completion: r.Completion,
-			Total:      r.Total,
-			Estimated:  r.Estimated,
-			Stream:     r.Stream,
-			Err:        r.Err,
-		})
+		out = append(out, chatRecordOf(r))
 	}
 	return out
+}
+
+// RequestDetail 返回某条请求记录的详情（含落库的请求/响应正文）；不存在时返回 (nil, nil)。
+func (h *Hub) RequestDetail(id int64) (*RequestDetail, error) {
+	if h.st == nil || id <= 0 {
+		return nil, nil
+	}
+	r, err := h.st.RequestDetail(id)
+	if err != nil || r == nil {
+		return nil, err
+	}
+	d := chatRecordOf(*r)
+	return &RequestDetail{
+		ChatRecord: d,
+		ReqText:    r.ReqText,
+		ReqSize:    r.ReqSize,
+		ReqTrunc:   r.ReqTrunc,
+		RespText:   r.RespText,
+		RespSize:   r.RespSize,
+		RespTrunc:  r.RespTrunc,
+		RespKind:   r.RespKind,
+	}, nil
+}
+
+func chatRecordOf(r store.Request) ChatRecord {
+	return ChatRecord{
+		ID:         r.ID,
+		At:         r.At.Format("01-02 15:04:05"),
+		Model:      r.Model,
+		Native:     r.Native,
+		Platform:   r.Platform,
+		Account:    r.Account,
+		Status:     r.Status,
+		DurationMs: r.DurationMs,
+		Prompt:     r.Prompt,
+		Completion: r.Completion,
+		Total:      r.Total,
+		Estimated:  r.Estimated,
+		Stream:     r.Stream,
+		Err:        r.Err,
+	}
 }
 
 // Usage 返回最近 days 天的用量与费用估算。
@@ -678,6 +705,13 @@ func (h *Hub) addRecord(rec ChatRecord, at time.Time) {
 		Estimated:  rec.Estimated,
 		Stream:     rec.Stream,
 		Err:        rec.Err,
+		ReqText:    rec.ReqText,
+		ReqSize:    rec.ReqSize,
+		ReqTrunc:   rec.ReqTrunc,
+		RespText:   rec.RespText,
+		RespSize:   rec.RespSize,
+		RespTrunc:  rec.RespTrunc,
+		RespKind:   rec.RespKind,
 	}, recordsMax)
 }
 
@@ -944,6 +978,9 @@ func (h *Hub) handleChat(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
 	var model string
 	var stream bool
+	var reqText string
+	var reqSize int
+	var reqTrunc bool
 	fail := func(rec ChatRecord, msg string) {
 		h.record(false, msg)
 		rec.Model = model
@@ -951,6 +988,7 @@ func (h *Hub) handleChat(w http.ResponseWriter, r *http.Request) {
 		rec.Err = msg
 		rec.DurationMs = time.Since(started).Milliseconds()
 		rec.At = time.Now().Format("01-02 15:04:05")
+		rec.ReqText, rec.ReqSize, rec.ReqTrunc = reqText, reqSize, reqTrunc
 		h.addRecord(rec, time.Now())
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
@@ -961,10 +999,13 @@ func (h *Hub) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(body, &payload); err != nil {
+		reqText, reqTrunc = clipHeadTail(string(body), detailReqHard)
+		reqSize = len(body)
 		writeErr(w, 400, "请求体不是合法 JSON: "+err.Error())
 		fail(ChatRecord{}, err.Error())
 		return
 	}
+	reqText, reqSize, reqTrunc = prepareRequestDetail(body)
 	_ = json.Unmarshal(payload["model"], &model)
 	_ = json.Unmarshal(payload["stream"], &stream)
 	platform, native, err := h.resolveModel(model)
@@ -1028,13 +1069,15 @@ func (h *Hub) handleChat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	usage := tap.Usage()
+	raw := tap.Bytes()
 	if usage.Total == 0 {
 		prompt := estimatePromptTokens(payload["messages"], native)
-		completion := estimateTokensFor(native, extractCompletionText(stream, tap.Bytes()))
+		completion := estimateTokensFor(native, extractCompletionText(stream, raw))
 		if prompt+completion > 0 {
 			usage = tokenUsage{Prompt: prompt, Completion: completion, Total: prompt + completion, Est: true}
 		}
 	}
+	respText, respSize, respTrunc, respKind := buildRespDetail(stream, resp.StatusCode, resp.Header.Get("Content-Type"), raw)
 	rec := ChatRecord{
 		At:         time.Now().Format("01-02 15:04:05"),
 		Model:      model,
@@ -1048,12 +1091,22 @@ func (h *Hub) handleChat(w http.ResponseWriter, r *http.Request) {
 		Total:      usage.Total,
 		Estimated:  usage.Est,
 		Stream:     stream,
+		ReqText:    reqText,
+		ReqSize:    reqSize,
+		ReqTrunc:   reqTrunc,
+		RespText:   respText,
+		RespSize:   respSize,
+		RespTrunc:  respTrunc,
+		RespKind:   respKind,
 	}
 	if resp.StatusCode == 200 {
 		h.record(true, "")
 		h.addUsage(platform, model, usage)
 	} else {
 		rec.Err = fmt.Sprintf("%s HTTP %d", platform, resp.StatusCode)
+		if msg := extractErrMsg(raw); msg != "" {
+			rec.Err += ": " + msg
+		}
 		h.record(false, rec.Err)
 	}
 	h.addRecord(rec, time.Now())
