@@ -21,8 +21,8 @@ import (
 const (
 	chatPath    = "/api/agent/v3/llm_utils_chat"
 	appID       = "6eefa01c-1036-4c7e-9ca5-d891f63bfcd8"
-	defaultIDEv = "3.4.25"
-	defaultCode = "20260716"
+	defaultIDEv = "3.4.42"
+	defaultCode = "20261217"
 )
 
 var agentHosts = []string{
@@ -232,6 +232,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 
 	exclude := map[string]bool{}
 	var lastErr string
+	transient := 0
 	for attempt := 0; attempt < 3; attempt++ {
 		acct := s.Pool.Pick(sessionKey, exclude)
 		if acct == nil {
@@ -254,6 +255,14 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			resp.Body.Close()
 			lastErr = fmt.Sprintf("HTTP %d: %s", resp.StatusCode, truncate(string(raw), 300))
 			s.logf("Trae 上游 HTTP %d（%s）: %s", resp.StatusCode, acct.UID, truncate(string(raw), 200))
+			if resp.StatusCode == http.StatusForbidden && isTransientReject(raw) && transient < 3 {
+				transient++
+				attempt--
+				if !sleepCtx(r.Context(), 900*time.Millisecond) {
+					break
+				}
+				continue
+			}
 			s.penalize(acct, resp.StatusCode)
 			exclude[key] = true
 			continue
@@ -292,8 +301,33 @@ func (s *Server) penalize(acct *Account, status int) {
 		s.Pool.Cooldown(key, 10*time.Minute)
 	case 400, 404:
 		s.Pool.Cooldown(key, 60*time.Second)
+	case 403:
+		s.Pool.Cooldown(key, 20*time.Second)
 	default:
 		s.Pool.Cooldown(key, 2*time.Minute)
+	}
+}
+
+func isTransientReject(raw []byte) bool {
+	var e struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &e) != nil {
+		return false
+	}
+	msg := strings.ToLower(e.Message)
+	return strings.Contains(msg, "access_rejected") || strings.Contains(msg, "rate limit")
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
 	}
 }
 

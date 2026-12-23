@@ -12,8 +12,8 @@ const (
 
 	appID          = "6eefa01c-1036-4c7e-9ca5-d891f63bfcd8"
 	oauthClientID  = "ono9krqynydwx5"
-	defaultIDEv    = "3.4.25"
-	defaultIdeCode = "20260716"
+	defaultIDEv    = "3.4.42"
+	defaultIdeCode = "20261217"
 	chatPath       = "/api/agent/v3/llm_utils_chat"
 	modelListPath  = "/api/ide/v1/get_detail_param"
 	userInfoPath   = "/cloudide/api/v3/trae/GetUserInfo"

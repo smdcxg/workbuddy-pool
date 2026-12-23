@@ -19,6 +19,7 @@ var catalog = []ModelEntry{
 	{Key: "glm-5", Display: "GLM-5"},
 	{Key: "glm-5v-turbo", Display: "GLM-5V-Turbo"},
 	{Key: "glm-4.7", Display: "GLM-4.7"},
+	{Key: "deepseek-v4.1-flash-1214", Display: "DeepSeek-V4.1-Flash-1214", Function: "solo_agent_remote"},
 	{Key: "deepseek-v4.1-flash", Display: "DeepSeek-V4.1-Flash"},
 	{Key: "DeepSeek-V4-Pro-Official", Display: "DeepSeek-V4-Pro"},
 	{Key: "DeepSeek-V4-Pro", Display: "DeepSeek-V4-Pro (Coder)"},
@@ -85,7 +86,7 @@ func ResolveModelKey(model string) (string, string) {
 			if m.Key == "auto" {
 				return "auto", "inline_chat"
 			}
-			return m.Key, "solo_work_remote"
+			return m.Key, catalogFunction(m)
 		}
 	}
 	n := normalize(raw)
@@ -94,8 +95,15 @@ func ResolveModelKey(model string) (string, string) {
 			continue
 		}
 		if normalize(m.Key) == n || normalize(m.Display) == n {
-			return m.Key, "solo_work_remote"
+			return m.Key, catalogFunction(m)
 		}
 	}
 	return raw, "solo_work_remote"
+}
+
+func catalogFunction(m ModelEntry) string {
+	if strings.TrimSpace(m.Function) != "" {
+		return m.Function
+	}
+	return "solo_work_remote"
 }

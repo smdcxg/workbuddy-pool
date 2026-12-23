@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"workbuddy-pool/core/trae/gateway"
 )
 
 // Trae 把可调用模型分散在多个 SOLO function 下；同一模型用错 function 会回 4001/4011。
@@ -17,6 +19,7 @@ var traeWireFunctions = []string{
 	"solo_agent_remote",
 	"chat_v3",
 	"solo_coder",
+	"solo_agent",
 }
 
 type wireDirectoryRow struct {
@@ -47,6 +50,9 @@ func (m *Manager) FunctionFor(modelKey string) string {
 	m.mu.Unlock()
 	if fn != "" {
 		return fn
+	}
+	if _, fam := gateway.ResolveModelKey(key); fam != "" && fam != "solo_work_remote" {
+		return fam
 	}
 	return "solo_work_remote"
 }
