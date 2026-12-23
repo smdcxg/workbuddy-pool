@@ -158,6 +158,7 @@ type chatRequest struct {
 	ConversationID  string          `json:"conversation_id"`
 	PromptCacheKey  string          `json:"prompt_cache_key"`
 	Tools           json.RawMessage `json:"tools"`
+	ToolChoice      json.RawMessage `json:"tool_choice"`
 	ReasoningEffort string          `json:"reasoning_effort"`
 }
 
@@ -241,6 +242,12 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		key := acct.ID
 		if key == "" {
 			key = acct.UID
+		}
+		if s.tryAgentV3(w, r, acct, modelKey, &req) {
+			if t, isToucher := s.Pool.(interface{ TouchCredits(string) }); isToucher {
+				t.TouchCredits(key)
+			}
+			return
 		}
 		resp, err := s.openUpstream(r.Context(), acct, modelKey, function, &req)
 		if err != nil {
