@@ -176,6 +176,9 @@ func v3Headers(acct *Account, pin, at string) http.Header {
 	h.Set("X-Request-Pin", pin)
 	h.Set("X-Requested-At", at)
 	h.Set("X-Requested-At-Ms", strconv.FormatInt(time.Now().UnixMilli(), 10))
+	// 2026-12-26 起上游网关校验这两个 SDK 头，缺任一即回 403 access_rejected [U002]。
+	h.Set("X-Helios", "1:abc:def")
+	h.Set("X-Medusa", "mabc")
 	return h
 }
 
