@@ -243,7 +243,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		if key == "" {
 			key = acct.UID
 		}
-		if s.tryAgentV3(w, r, acct, modelKey, &req) {
+		if s.tryAgentV5(w, r, acct, modelKey, &req) || s.tryAgentV3(w, r, acct, modelKey, &req) {
 			if t, isToucher := s.Pool.(interface{ TouchCredits(string) }); isToucher {
 				t.TouchCredits(key)
 			}
