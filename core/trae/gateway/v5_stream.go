@@ -594,9 +594,27 @@ func (v *v5Session) run(first *http.Response) v5Outcome {
 	return v5Outcome{ErrMsg: "Trae CN v5 took too many tool-discovery rounds"}
 }
 
-func (s *Server) tryAgentV5(w http.ResponseWriter, r *http.Request, acct *Account, modelKey string, req *chatRequest) bool {
+type v5Failure struct {
+	kind string // "quota" 额度耗尽 | "context" 上下文超长
+	code string
+	msg  string
+}
+
+func classifyV5Failure(code, msg string) *v5Failure {
+	c := strings.TrimSpace(code)
+	l := strings.ToLower(msg)
+	if c == "4008" || c == "4009" || c == "4029" || strings.Contains(l, "exceeded the quota") || strings.Contains(l, "quota") {
+		return &v5Failure{kind: "quota", code: c, msg: msg}
+	}
+	if c == "4026" {
+		return &v5Failure{kind: "context", code: c, msg: msg}
+	}
+	return nil
+}
+
+func (s *Server) tryAgentV5(w http.ResponseWriter, r *http.Request, acct *Account, modelKey string, req *chatRequest) (bool, *v5Failure) {
 	if modelKey == "" || strings.EqualFold(modelKey, "auto") {
-		return false
+		return false, nil
 	}
 	tools := v5DeclaredTools(req)
 	fns := []string{"solo_agent"}
@@ -610,16 +628,16 @@ func (s *Server) tryAgentV5(w http.ResponseWriter, r *http.Request, acct *Accoun
 	for i, fn := range fns {
 		obj, _, ok := buildV5Body(acct, modelKey, fn, req)
 		if !ok {
-			return false
+			return false, nil
 		}
 		body64, pin, at, err := s.sealV5Body(obj)
 		if err != nil {
-			return false
+			return false, nil
 		}
 		rp, err := s.postV5(r.Context(), acct, body64, pin, at)
 		if err != nil {
 			s.logf("Trae v5 请求失败（%s）: %v", acct.UID, err)
-			return false
+			return false, nil
 		}
 		if rp.StatusCode == http.StatusOK {
 			resp = rp
@@ -632,10 +650,14 @@ func (s *Server) tryAgentV5(w http.ResponseWriter, r *http.Request, acct *Accoun
 		if i == 0 && len(fns) > 1 && rp.StatusCode >= 500 && strings.Contains(string(raw), "5900000") {
 			continue
 		}
-		return false
+		var em map[string]any
+		_ = json.Unmarshal(raw, &em)
+		code := v5AnyStr(em["code"])
+		msg := firstNonEmpty(str(em["message"]), strings.TrimSpace(string(raw)))
+		return false, classifyV5Failure(code, msg)
 	}
 	if resp == nil {
-		return false
+		return false, nil
 	}
 	defer resp.Body.Close()
 	sess := &v5Session{s: s, acct: acct, ctx: r.Context(), url: v5Host + v5Path, tpl: tpl, tools: tools}
@@ -643,7 +665,7 @@ func (s *Server) tryAgentV5(w http.ResponseWriter, r *http.Request, acct *Accoun
 	if req.Stream {
 		flusher, ok := w.(http.Flusher)
 		if !ok {
-			return false
+			return false, nil
 		}
 		committed := false
 		var st *streamState
@@ -675,19 +697,19 @@ func (s *Server) tryAgentV5(w http.ResponseWriter, r *http.Request, acct *Accoun
 		}
 		out := sess.run(resp)
 		if out.Aborted {
-			return committed
+			return committed, nil
 		}
 		if !committed {
 			if out.ErrMsg != "" {
 				s.logf("Trae v5 未应答（%s）: %s", acct.UID, out.ErrMsg)
-				return false
+				return false, classifyV5Failure(out.ErrCode, out.ErrMsg)
 			}
 			if len(out.Calls) == 0 && sess.content.Len() == 0 {
 				s.logf("Trae v5 无输出（%s）", acct.UID)
-				return false
+				return false, nil
 			}
 			if !commit() {
-				return false
+				return false, nil
 			}
 		}
 		if out.ErrMsg != "" {
@@ -697,7 +719,7 @@ func (s *Server) tryAgentV5(w http.ResponseWriter, r *http.Request, acct *Accoun
 			st.chunk(map[string]any{}, "stop", nil)
 			_, _ = w.Write([]byte("data: [DONE]\n\n"))
 			flusher.Flush()
-			return true
+			return true, nil
 		}
 		for i, call := range out.Calls {
 			entry := map[string]any{"index": i, "id": call["id"], "type": "function", "function": call["function"]}
@@ -710,20 +732,20 @@ func (s *Server) tryAgentV5(w http.ResponseWriter, r *http.Request, acct *Accoun
 		st.chunk(map[string]any{}, fr, out.Usage)
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))
 		flusher.Flush()
-		return true
+		return true, nil
 	}
 
 	out := sess.run(resp)
 	if out.Aborted {
-		return false
+		return false, nil
 	}
 	if out.ErrMsg != "" {
 		s.logf("Trae v5 未应答（%s）: %s", acct.UID, out.ErrMsg)
-		return false
+		return false, classifyV5Failure(out.ErrCode, out.ErrMsg)
 	}
 	if len(out.Calls) == 0 && out.Content == "" {
 		s.logf("Trae v5 无输出（%s）", acct.UID)
-		return false
+		return false, nil
 	}
 	message := map[string]any{"role": "assistant", "content": out.Content}
 	if out.Reasoning != "" {
@@ -750,5 +772,5 @@ func (s *Server) tryAgentV5(w http.ResponseWriter, r *http.Request, acct *Accoun
 		"choices": []any{map[string]any{"index": 0, "message": message, "finish_reason": fr}},
 		"usage":   out.Usage,
 	})
-	return true
+	return true, nil
 }

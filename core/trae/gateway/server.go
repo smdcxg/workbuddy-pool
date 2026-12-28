@@ -42,6 +42,45 @@ type Server struct {
 	addr    string
 
 	clients sync.Map
+
+	quotaMu sync.Mutex
+	quota   map[string]quotaMark
+}
+
+type quotaMark struct {
+	code  string
+	msg   string
+	until time.Time
+}
+
+// markQuota 记录某账号上游额度耗尽的提示，在冷却期内直接向前端透出真实原因。
+func (s *Server) markQuota(key, code, msg string, ttl time.Duration) {
+	s.quotaMu.Lock()
+	if s.quota == nil {
+		s.quota = map[string]quotaMark{}
+	}
+	s.quota[key] = quotaMark{code: code, msg: msg, until: time.Now().Add(ttl)}
+	s.quotaMu.Unlock()
+}
+
+func (s *Server) clearQuota(key string) {
+	s.quotaMu.Lock()
+	delete(s.quota, key)
+	s.quotaMu.Unlock()
+}
+
+func (s *Server) activeQuota() (code, msg string) {
+	now := time.Now()
+	s.quotaMu.Lock()
+	defer s.quotaMu.Unlock()
+	for k, q := range s.quota {
+		if now.After(q.until) {
+			delete(s.quota, k)
+			continue
+		}
+		return q.code, q.msg
+	}
+	return "", ""
 }
 
 func NewServer(pool Pool) *Server { return &Server{Pool: pool} }
@@ -233,6 +272,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 
 	exclude := map[string]bool{}
 	var lastErr string
+	var quotaFail, ctxFail *v5Failure
 	transient := 0
 	for attempt := 0; attempt < 3; attempt++ {
 		acct := s.Pool.Pick(sessionKey, exclude)
@@ -243,7 +283,29 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		if key == "" {
 			key = acct.UID
 		}
-		if s.tryAgentV5(w, r, acct, modelKey, &req) || s.tryAgentV3(w, r, acct, modelKey, &req) {
+		answered, v5fail := s.tryAgentV5(w, r, acct, modelKey, &req)
+		if answered {
+			s.clearQuota(key)
+			if t, isToucher := s.Pool.(interface{ TouchCredits(string) }); isToucher {
+				t.TouchCredits(key)
+			}
+			return
+		}
+		if v5fail != nil {
+			exclude[key] = true
+			if v5fail.kind == "quota" {
+				quotaFail = v5fail
+				s.markQuota(key, v5fail.code, v5fail.msg, 2*time.Minute)
+				s.Pool.Cooldown(key, 2*time.Minute)
+				s.logf("Trae 账号额度已用完（%s）: code=%s %s", acct.UID, v5fail.code, v5fail.msg)
+				continue
+			}
+			ctxFail = v5fail
+			s.logf("Trae v5 上下文超长（%s）: code=%s %s", acct.UID, v5fail.code, v5fail.msg)
+			continue
+		}
+		if s.tryAgentV3(w, r, acct, modelKey, &req) {
+			s.clearQuota(key)
 			if t, isToucher := s.Pool.(interface{ TouchCredits(string) }); isToucher {
 				t.TouchCredits(key)
 			}
@@ -284,13 +346,26 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			succeeded = s.aggregate(w, resp, req.Model)
 		}
 		if succeeded {
+			s.clearQuota(key)
 			if t, isToucher := s.Pool.(interface{ TouchCredits(string) }); isToucher {
 				t.TouchCredits(key)
 			}
 		}
 		return
 	}
+	if quotaFail != nil {
+		writeError(w, http.StatusPaymentRequired, "quota_exhausted", fmt.Sprintf("Trae 账号额度已用完（上游 %s：%s）。请等待额度重置/签到，或添加其他 Trae 账号", quotaFail.code, quotaFail.msg))
+		return
+	}
+	if ctxFail != nil {
+		writeError(w, http.StatusBadRequest, "context_too_long", fmt.Sprintf("Trae v5 上下文超长（上游 %s）：%s；请压缩历史或新开会话后再试", ctxFail.code, ctxFail.msg))
+		return
+	}
 	if lastErr == "" {
+		if code, msg := s.activeQuota(); msg != "" {
+			writeError(w, http.StatusPaymentRequired, "quota_exhausted", fmt.Sprintf("Trae 账号额度已用完（上游 %s：%s）。请等待额度重置/签到，或添加其他 Trae 账号", code, msg))
+			return
+		}
 		lastErr = "Trae 号池没有可用账号（请检查账号是否停用/刷新 Token）"
 	}
 	writeError(w, 503, "no_healthy_credential", lastErr)
