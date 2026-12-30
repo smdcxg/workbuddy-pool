@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="WorkBuddyPool">
+  <defs>
+    <linearGradient id="top" x1=".18" y1=".08" x2=".76" y2=".88">
+      <stop stop-color="#35d6ff"/><stop offset=".47" stop-color="#1c8aff"/><stop offset="1" stop-color="#313cf4"/>
+    </linearGradient>
+    <linearGradient id="mid"><stop stop-color="#2cf5ff"/><stop offset="1" stop-color="#0099ff"/></linearGradient>
+    <linearGradient id="base"><stop stop-color="#996dff"/><stop offset="1" stop-color="#4a31f3"/></linearGradient>
+  </defs>
+  <path fill="url(#base)" d="M1 21L14 28Q16 29 18 28L31 21V23Q31 24 29 25L18 31Q16 32 14 31L3 25Q1 24 1 23Z"/>
+  <path fill="url(#mid)" d="M1 16L14 23Q16 24 18 23L31 16V18Q31 19 29 20L18 26Q16 27 14 26L3 20Q1 19 1 18Z"/>
+  <path fill="url(#top)" d="M13 2Q16 0 19 2L29 8Q33 11 29 14L19 20Q16 22 13 20L3 14Q-1 11 3 8Z"/>
+  <path fill="white" d="M16 5H22L18 10H23L12 18L14.5 12H9Z"/>
+</svg>

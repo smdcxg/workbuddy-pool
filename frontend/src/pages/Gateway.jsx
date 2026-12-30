@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useApp } from "../lib/app-context.js";
 import { Api } from "../lib/wails.js";
+import GatewayPanel from "../components/GatewayPanel.jsx";
+import { CodeXml, Copy, Eye, EyeOff, Network, Radio } from "lucide-react";
 import Modal from "../components/Modal.jsx";
 import { copyText, fmtWhen } from "../lib/format.js";
 
-const PLAT_LABEL = { workbuddy: "WorkBuddy", qoder: "Qoder", trae: "Trae CN" };
-const PLATFORMS = ["workbuddy", "qoder", "trae"];
+import { PLAT_LABEL, PLATFORMS } from "../lib/metrics.js";
 const FW_CMD =
   'netsh advfirewall firewall add rule name="WorkBuddyPool 8800" dir=in action=allow protocol=TCP localport=8800 profile=private';
 
@@ -25,19 +26,25 @@ function platTag(platform) {
   );
 }
 
-function CopyField({ value, label, onCopy }) {
+function CopyField({ value, label, onCopy, secret = false }) {
+  const [revealed, setRevealed] = useState(false);
+  const text = secret && !revealed && value ? "••••••••••••••••" : value;
   return (
     <div className="copy-field">
-      <code title={value}>{value || "—"}</code>
+      <code title={text}>{text || "—"}</code>
+      {secret && <button className="btn btn-ghost btn-sm" aria-label={revealed ? "隐藏访问 Key" : "显示访问 Key"}
+        onClick={() => setRevealed(!revealed)}>
+        {revealed ? <EyeOff size={15}/> : <Eye size={15}/>}
+      </button>}
       <button className="btn btn-sm" onClick={() => onCopy(value, label)} disabled={!value}>
-        复制
+        <Copy size={13} />复制
       </button>
     </div>
   );
 }
 
 function AccessTab() {
-  const { st, refresh, notify } = useApp();
+  const { st, refresh, notify, go, gwBusy } = useApp();
   const [busy, setBusy] = useState("");
 
   const run = async (key, fn) => {
@@ -56,15 +63,6 @@ function AccessTab() {
     const ok = await copyText(text || "");
     notify(ok ? `${label}已复制` : "复制失败", ok ? "success" : "error");
   };
-
-  const toggleRun = () =>
-    run("run", async () => {
-      const running = !!st?.running;
-      if (running) await Api.StopWorkBuddyBridge();
-      else await Api.StartWorkBuddyBridge();
-      await refresh();
-      notify(running ? "网关已停止" : "网关已启动", "success");
-    });
 
   const setLan = (v) =>
     run("lan", async () => {
@@ -88,7 +86,7 @@ function AccessTab() {
     });
 
   const base = st?.baseURL || "—";
-  const keyHint = st?.requireKeyLoopback ? st?.lanToken || "<访问 Key>" : "任意值（本机回环免校验）";
+  const active = st.accounts?.find((a) => a.id === st.activeAccountId);
 
   return (
     <div className="stack">
@@ -96,7 +94,7 @@ function AccessTab() {
         <div className="card">
           <div className="card-head">
             <div>
-              <div className="card-title">本机接入</div>
+              <div className="card-title"><CodeXml size={18} />本机接入</div>
               <div className="card-sub">OpenAI 兼容接口，把客户端的 base_url 指到这里</div>
             </div>
           </div>
@@ -107,7 +105,8 @@ function AccessTab() {
             </div>
             <div className="field">
               <div className="field-label">API Key</div>
-              <div className="snippet">{keyHint}</div>
+              {st.requireKeyLoopback ? <CopyField secret value={st.lanToken} label="访问 Key " onCopy={copy} />
+                : <div className="snippet">本机免校验，可填写任意值</div>}
             </div>
             <div className="field">
               <div className="field-label">curl 示例</div>
@@ -121,27 +120,25 @@ function AccessTab() {
         <div className="card">
           <div className="card-head">
             <div>
-              <div className="card-title">网关状态</div>
-              <div className="card-sub">统一入口，聚合三平台模型</div>
+              <div className="card-title"><Radio size={18} />运行详情</div>
+              <div className="card-sub">请求数从本次应用启动时开始累计</div>
             </div>
-            <button className="btn btn-sm" onClick={toggleRun} disabled={!!busy}>
-              {busy === "run" ? "处理中…" : st?.running ? "停止" : "启动"}
-            </button>
+            <button className="text-link" onClick={() => go("usage", "requests")}>请求记录</button>
           </div>
-          <dl className="kv">
+          <dl className="kv runtime-details">
             <dt>状态</dt>
             <dd>
               <span className={"dot " + (st?.running ? "on" : "off")} /> {st?.running ? "运行中" : "已停止"}
             </dd>
             <dt>监听</dt>
-            <dd className="mono">{st?.addr || "—"}</dd>
-            <dt>模型</dt>
-            <dd>{st?.modelCount ?? 0} 个</dd>
+            <dd className="mono">{st.running ? st.addr : "—"}</dd>
+            <dt>账号策略</dt>
+            <dd>{active ? "固定账号 · " + PLAT_LABEL[active.platform] : "按平台自动轮询"}</dd>
             <dt>启动时间</dt>
             <dd>{st?.startedAt ? fmtWhen(st.startedAt) : "—"}</dd>
             <dt>请求</dt>
             <dd>
-              {st?.requests ?? 0} 次 · 失败 {st?.requestErrors ?? 0} 次
+              成功 {st?.requests ?? 0} 次 · 失败 {st?.requestErrors ?? 0} 次
             </dd>
             <dt>最近请求</dt>
             <dd>{st?.lastRequestAt ? fmtWhen(st.lastRequestAt) : "—"}</dd>
@@ -156,14 +153,14 @@ function AccessTab() {
       <div className="card">
         <div className="card-head">
           <div>
-            <div className="card-title">局域网访问</div>
+            <div className="card-title"><Network size={18} />局域网访问</div>
             <div className="card-sub">让同一局域网的其它设备也能用这个网关</div>
           </div>
           <button
             type="button"
             className={"switch" + (st?.lanAccess ? " on" : "")}
-            aria-label="局域网访问"
-            disabled={!!busy}
+            aria-label="局域网访问" role="switch" aria-checked={!!st.lanAccess}
+            disabled={!!busy || gwBusy}
             onClick={() => setLan(!st?.lanAccess)}
           />
         </div>
@@ -183,7 +180,7 @@ function AccessTab() {
                 <div className="field-label">访问 Key</div>
                 <div className="row" style={{ gap: "var(--sp-2)" }}>
                   <div className="grow">
-                    <CopyField value={st?.lanToken} label="访问 Key " onCopy={copy} />
+                    <CopyField secret value={st?.lanToken} label="访问 Key " onCopy={copy} />
                   </div>
                   <button className="btn" onClick={regen} disabled={!!busy}>
                     {busy === "regen" ? "生成中…" : "重新生成"}
@@ -198,7 +195,7 @@ function AccessTab() {
               </div>
             </>
           ) : (
-            <div className="notice">当前只监听 127.0.0.1，局域网内其它设备无法访问。</div>
+            <div className="notice">当前仅允许本机访问，局域网内的其他设备无法连接。</div>
           )}
           <div className="list-row" style={{ padding: 0, borderBottom: 0 }}>
             <div className="grow">
@@ -210,7 +207,7 @@ function AccessTab() {
             <button
               type="button"
               className={"switch" + (st?.requireKeyLoopback ? " on" : "")}
-              aria-label="本机请求也校验 Key"
+              aria-label="本机请求也校验 Key" role="switch" aria-checked={!!st.requireKeyLoopback}
               disabled={!!busy}
               onClick={() => setLoopback(!st?.requireKeyLoopback)}
             />
@@ -767,10 +764,8 @@ export default function Gateway() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="page-title">网关</div>
-          <div className="page-sub">
-            {st?.running ? "运行中" : "已停止"} · {st?.baseURL || "—"} · {st?.modelCount ?? 0} 个模型
-          </div>
+          <div className="page-title">网关配置</div>
+          <div className="page-sub">OpenAI 兼容接口 · {st.modelCount} 个模型</div>
         </div>
         <div className="page-actions">
           <div className="seg">
@@ -788,7 +783,7 @@ export default function Gateway() {
         </div>
       </div>
 
-      {tab === "access" ? <AccessTab /> : null}
+      {tab === "access" && <><GatewayPanel onModels={() => setTab("models")} /><AccessTab /></>}
       {tab === "models" ? <ModelsTab /> : null}
       {tab === "aliases" ? <AliasesTab /> : null}
       {tab === "prices" ? <PricesTab /> : null}

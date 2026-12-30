@@ -93,6 +93,7 @@ func NewApp() *App {
 
 func (a *App) Startup(ctx context.Context) {
 	a.ctx = ctx
+	a.hub.SetOnRequest(func() { runtime.EventsEmit(ctx, "gateway:request") })
 	a.log("info", "多平台号池客户端启动，数据目录："+a.dataDir)
 	go a.checkUpdate()
 	a.startTray()
@@ -177,6 +178,9 @@ func (a *App) Startup(ctx context.Context) {
 }
 
 func (a *App) Shutdown(ctx context.Context) {
+	if a.hub != nil {
+		a.hub.SetOnRequest(nil)
+	}
 	a.capMu.Lock()
 	if a.cap != nil {
 		a.cap.Stop()
@@ -316,7 +320,12 @@ func (a *App) unifiedStatus() wb.Status {
 	}
 	st.Addr = addr
 	st.BaseURL = "http://127.0.0.1:" + port + "/v1"
-	st.Running = a.hub.Running()
+	since := a.hub.RunningSince()
+	st.Running = !since.IsZero()
+	st.StartedAt = ""
+	if st.Running {
+		st.StartedAt = since.Format(time.RFC3339)
+	}
 	lanOn, lanToken := a.hub.LanAccess()
 	requireKey := a.hub.RequireKeyLoopback()
 	st.LanAccess = lanOn
@@ -341,9 +350,8 @@ func (a *App) unifiedStatus() wb.Status {
 	req, errs, lastErr, lastAt := a.hub.Stats()
 	st.Requests = req
 	st.RequestErrors = errs
-	if lastErr != "" {
-		st.LastChatError = lastErr
-	}
+	st.LastChatError = lastErr
+	st.LastRequestAt = ""
 	if !lastAt.IsZero() {
 		st.LastRequestAt = lastAt.Format(time.RFC3339)
 	}
@@ -435,7 +443,7 @@ func (a *App) WorkBuddySetRequireKeyLoopback(enabled bool) (string, error) {
 	return token, err
 }
 
-// WorkBuddyRecentRequests 返回统一网关最近请求记录（内存，重启清空）。
+// WorkBuddyRecentRequests 返回统一网关最近请求记录（按时间倒序）。
 func (a *App) WorkBuddyRecentRequests() []hub.ChatRecord { return a.hub.RecentRequests() }
 
 // WorkBuddyRequestDetail 返回某条请求记录的详情（请求/响应正文，超长已截断）。

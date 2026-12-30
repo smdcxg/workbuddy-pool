@@ -337,6 +337,8 @@ function importResult(added = 1) {
   return { added: list, updated: [], notes: [], scanned: ["%APPDATA%\\CodeBuddyExtension\\Data\\Public\\auth"] };
 }
 
+let autoStart = false;
+let closeToTray = true;
 const handlers = {
   // —— 状态 ——
   WorkBuddyStatus: async () => statusSnapshot(),
@@ -350,11 +352,13 @@ const handlers = {
 
   // —— 网关 ——
   StartWorkBuddyBridge: async () => {
+    if (!st.running) st.startedAt = new Date().toISOString();
     st.running = true;
     emit("workbuddy");
   },
   StopWorkBuddyBridge: async () => {
     st.running = false;
+    st.startedAt = "";
     emit("workbuddy");
   },
   WorkBuddySetLanAccess: async (v) => {
@@ -547,10 +551,10 @@ const handlers = {
   }),
 
   // —— 系统 ——
-  WorkBuddyAutoStart: async () => false,
-  WorkBuddySetAutoStart: async () => {},
-  WorkBuddyCloseToTray: async () => true,
-  WorkBuddySetCloseToTray: async () => {},
+  WorkBuddyAutoStart: async () => autoStart,
+  WorkBuddySetAutoStart: async (value) => { autoStart = value; },
+  WorkBuddyCloseToTray: async () => closeToTray,
+  WorkBuddySetCloseToTray: async (value) => { closeToTray = value; },
   WorkBuddyCheckUpdate: async () => {
     st.updateLatest = "1.3.0";
     st.updateURL = "https://github.com/smdcxg/workbuddy-pool/releases/latest";

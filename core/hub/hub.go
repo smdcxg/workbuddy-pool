@@ -34,10 +34,12 @@ type Hub struct {
 	tr      *trae.Manager
 	logf    func(string, ...any)
 
-	ln      net.Listener
-	srv     *http.Server
-	running bool
-	addr    string
+	ln        net.Listener
+	srv       *http.Server
+	running   bool
+	startedAt time.Time
+	onRequest func()
+	addr      string
 
 	active     string
 	aliases    []ModelAlias
@@ -687,7 +689,20 @@ func (h *Hub) Usage(days int) []UsageDay {
 	return h.usage.View(prices, days)
 }
 
+// SetOnRequest 注册请求完成通知，不向桌面事件传递正文或凭据。
+func (h *Hub) SetOnRequest(fn func()) {
+	h.mu.Lock()
+	h.onRequest = fn
+	h.mu.Unlock()
+}
+
 func (h *Hub) addRecord(rec ChatRecord, at time.Time) {
+	h.mu.Lock()
+	notify := h.onRequest
+	h.mu.Unlock()
+	if notify != nil {
+		defer notify()
+	}
 	if h.st == nil {
 		return
 	}
@@ -864,11 +879,14 @@ func (h *Hub) Start() error {
 	h.srv = srv
 	h.addr = ln.Addr().String()
 	h.running = true
+	h.startedAt = time.Now()
 	h.mu.Unlock()
 	go func() {
 		_ = srv.Serve(ln)
 		h.mu.Lock()
-		h.running = false
+		if h.srv == srv {
+			h.running = false
+		}
 		h.mu.Unlock()
 	}()
 	if lan {
@@ -904,6 +922,16 @@ func (h *Hub) Running() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.running
+}
+
+// RunningSince 以统一网关监听成功的时间为准，不跟随内部平台的启停。
+func (h *Hub) RunningSince() time.Time {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.running {
+		return time.Time{}
+	}
+	return h.startedAt
 }
 
 func (h *Hub) Addr() string {
@@ -1134,7 +1162,7 @@ func (h *Hub) record(ok bool, errMsg string) {
 	h.mu.Unlock()
 }
 
-// Stats 返回统一网关计数。
+// Stats 按进程分别累计成功和失败次数，重启监听不重置。
 func (h *Hub) Stats() (requests, errors int64, lastErr string, lastAt time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

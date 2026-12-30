@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppCtx } from "./lib/app-context.js";
 import { AnimatePresence, EASE, motion } from "./lib/motion.jsx";
 import { Api, desktopNotify, onEvent, waitForRuntime } from "./lib/wails.js";
-import { fmtCredit } from "./lib/format.js";
-import IgnitionFx from "./components/IgnitionFx.jsx";
+import { ChartNoAxesCombined, Gift, LayoutDashboard, Network, Power, Settings2, UsersRound } from "lucide-react";
 import Overview from "./pages/Overview.jsx";
 import Accounts from "./pages/Accounts.jsx";
 import Gateway from "./pages/Gateway.jsx";
@@ -11,11 +10,11 @@ import Usage from "./pages/Usage.jsx";
 import System from "./pages/System.jsx";
 
 const NAV = [
-  { id: "overview", label: "总览" },
-  { id: "accounts", label: "账号" },
-  { id: "gateway", label: "网关" },
-  { id: "usage", label: "用量" },
-  { id: "system", label: "系统" },
+  { id: "overview", label: "总览", icon: LayoutDashboard },
+  { id: "accounts", label: "账号池", icon: UsersRound },
+  { id: "gateway", label: "网关", icon: Network },
+  { id: "usage", label: "用量", icon: ChartNoAxesCombined },
+  { id: "system", label: "系统", icon: Settings2 },
 ];
 
 function readPage() {
@@ -28,36 +27,85 @@ export default function App() {
   const [page, setPage] = useState(readPage);
   const [st, setSt] = useState(null);
   const [fatal, setFatal] = useState("");
-  const [gwBusy, setGwBusy] = useState(false);
+  const [gwAction, setGwAction] = useState(null);
+  const gwBusy = gwAction !== null;
+  const switchingGateway = useRef(false);
   const [autoBusy, setAutoBusy] = useState(false);
   const [toasts, setToasts] = useState([]);
   const [logs, setLogs] = useState([]);
 
-  const go = useCallback((id) => {
+  const [claimBusy, setClaimBusy] = useState(false);
+  const [effects, setEffects] = useState(() => {
+    try { return localStorage.getItem("gateway.effects") !== "off"; } catch { return true; }
+  });
+  const changeEffects = useCallback((enabled) => {
+    setEffects(enabled);
+    try { localStorage.setItem("gateway.effects", enabled ? "on" : "off"); } catch { /* 当前会话仍有效 */ }
+  }, []);
+  const [syncError, setSyncError] = useState("");
+  const [requestVersion, setRequestVersion] = useState(0);
+  const statusSeq = useRef(0);
+  const main = useRef(null);
+
+  const go = useCallback((id, tab) => {
     setPage(id);
     const url = new URL(window.location.href);
     url.searchParams.set("page", id);
+    if (tab) url.searchParams.set("tab", tab);
+    else url.searchParams.delete("tab");
+    main.current?.scrollTo(0, 0);
     window.history.replaceState({}, "", url);
   }, []);
 
-  const notify = useCallback((msg, kind = "info") => {
+  const notify = useCallback((msg, kind = "info", group) => {
     const id = Date.now() + Math.random();
-    setToasts((list) => [...list.slice(-3), { id, msg, kind }]);
-    setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), 4000);
+    const next = { id, msg, kind, group };
+    setToasts((list) => {
+      if (group && list.some((t) => t.group === group)) {
+        return list.map((t) => t.group === group ? next : t);
+      }
+      return [...list.slice(-3), next];
+    });
+    setTimeout(() => {
+      setToasts((list) => list.some((t) => t.id === id) ? list.filter((t) => t.id !== id) : list);
+    }, 4000);
   }, []);
 
   const refresh = useCallback(async () => {
+    const seq = ++statusSeq.current;
     try {
-      setSt(await Api.WorkBuddyStatus());
+      const status = await Api.WorkBuddyStatus();
+      if (seq === statusSeq.current) {
+        setSt(status);
+        setSyncError("");
+      }
     } catch (e) {
-      // 绑定尚未就绪时忽略，下一次轮询会补上
+      if (seq === statusSeq.current) setSyncError("状态更新失败，" + (e?.message || String(e)));
     }
   }, []);
+
+  const claimDaily = useCallback(async () => {
+    if (claimBusy) return;
+    setClaimBusy(true);
+    try {
+      const res = (await Api.WorkBuddyClaimDaily()) || [];
+      const claimed = res.filter((r) => r.claimed).length;
+      const already = res.filter((r) => r.already).length;
+      const failed = res.filter((r) => r.error).length;
+      await refresh();
+      notify(`新领 ${claimed} 个，今日已领 ${already} 个${failed ? `，失败 ${failed} 个` : ""}`, failed ? "error" : "success");
+    } catch (e) {
+      notify("领取失败，" + (e?.message || e), "error");
+    } finally {
+      setClaimBusy(false);
+    }
+  }, [claimBusy, refresh, notify]);
 
   useEffect(() => {
     const offs = [];
     let timer = 0;
     let cancelled = false;
+    let requestTimer = 0;
     (async () => {
       const ok = await waitForRuntime();
       if (cancelled) return;
@@ -65,6 +113,20 @@ export default function App() {
         setFatal("Wails 运行时未就绪，请重新启动应用");
         return;
       }
+      offs.push(onEvent("workbuddy", () => {
+        // 本地启停结束后会统一取一次最新状态，托盘和其他来源的操作仍实时刷新。
+        if (!switchingGateway.current) refresh();
+      }));
+      // 高频请求合并为一次刷新，避免频繁读取账号和请求明细。
+      offs.push(onEvent("gateway:request", () => {
+        if (requestTimer) return;
+        requestTimer = setTimeout(() => {
+          requestTimer = 0;
+          refresh().then(() => {
+            if (!cancelled) setRequestVersion((v) => v + 1);
+          });
+        }, 400);
+      }));
       await refresh();
       if (cancelled) return;
       try {
@@ -72,7 +134,7 @@ export default function App() {
       } catch (e) {
         // 日志拿不到不影响主流程
       }
-      offs.push(onEvent("workbuddy", refresh));
+      if (cancelled) return;
       offs.push(onEvent("log", (entry) => setLogs((list) => [...list.slice(-499), entry])));
       offs.push(
         onEvent("notify", (payload) => {
@@ -89,23 +151,28 @@ export default function App() {
       cancelled = true;
       offs.forEach((off) => off && off());
       clearInterval(timer);
+      clearTimeout(requestTimer);
     };
   }, [refresh, notify]);
 
   const toggleGateway = useCallback(async () => {
-    if (gwBusy) return;
+    if (gwBusy || switchingGateway.current) return;
     const running = !!st?.running;
-    setGwBusy(true);
+    switchingGateway.current = true;
+    // 状态事件可能先于接口返回，进行中的操作以点击时的方向为准。
+    setGwAction(running ? "stop" : "start");
     try {
       if (running) await Api.StopWorkBuddyBridge();
       else await Api.StartWorkBuddyBridge();
-      await refresh();
-      notify(running ? "网关已停止" : "网关已启动", "success");
     } catch (e) {
-      notify("网关操作失败：" + (e?.message || e), "error");
+      notify("网关操作失败：" + (e?.message || e), "error", "gateway");
+      return;
     } finally {
-      setGwBusy(false);
+      switchingGateway.current = false;
+      await refresh();
+      setGwAction(null);
     }
+    notify(running ? "网关已停止" : "网关已启动", "success", "gateway");
   }, [gwBusy, st?.running, refresh, notify]);
 
   const toggleAuto = useCallback(async () => {
@@ -124,117 +191,67 @@ export default function App() {
   }, [autoBusy, st, refresh, notify]);
 
   const ctx = useMemo(
-    () => ({ st, refresh, go, notify, logs, setLogs }),
-    [st, refresh, go, notify, logs]
+    () => ({ st, refresh, go, notify, logs, setLogs, toggleGateway, gwBusy, gwAction, requestVersion, toggleAuto, autoBusy, claimBusy, claimDaily, effects, changeEffects }),
+    [st, refresh, go, notify, logs, toggleGateway, gwBusy, gwAction, requestVersion, toggleAuto, autoBusy, claimBusy, claimDaily, effects, changeEffects]
   );
-
   const running = !!st?.running;
   const auto = !!st?.autoCheckin;
-
-  // 网关开关的「点火 / 熄止」编排动画：仅在状态真正翻转时播放一次。
-  const [gwFx, setGwFx] = useState("");
-  const [fxTick, setFxTick] = useState(null);
-  const gwPillRef = useRef(null);
-  const prevRunning = useRef(null);
-  useEffect(() => {
-    const prev = prevRunning.current;
-    prevRunning.current = running;
-    if (prev === null || prev === running) return;
-    const mode = running ? "ignite" : "collapse";
-    setGwFx(mode);
-    setFxTick((t) => ({ seq: (t?.seq || 0) + 1, mode }));
-    const t = setTimeout(() => setGwFx(""), 950);
-    return () => clearTimeout(t);
-  }, [running]);
+  const Page = { overview: Overview, accounts: Accounts, gateway: Gateway, usage: Usage, system: System }[page];
 
   return (
     <AppCtx.Provider value={ctx}>
       <div className="app">
         <header className="topbar">
-          <div className="brand">
-            <img className="brand-mark" src="/logo.svg" alt="WorkBuddyPool" />
-            WorkBuddyPool
-            <span className="brand-sub">v{st?.version || "-"}</span>
-          </div>
-          <nav className="topnav">
-            {NAV.map((n) => (
-              <button
-                key={n.id}
-                type="button"
-                className={"tnav" + (page === n.id ? " on" : "")}
-                onClick={() => go(n.id)}
-              >
-                {n.label}
-                {n.id === "accounts" && st ? <span className="tnav-badge">{st.accountCount}</span> : null}
+          <div className="topbar-inner">
+            <div className="brand">
+              <img src="/logo.svg" alt="" width="34" height="34" />
+              <span>WorkBuddy<span className="brand-accent">Pool</span></span>
+              {st?.version && <span className="brand-sub">v{st.version}</span>}
+            </div>
+            <nav className="topnav" aria-label="主导航">
+              {NAV.map(({ id, label, icon: Icon }) => (
+                <button key={id} type="button" className={"tnav" + (page === id ? " on" : "")}
+                  aria-current={page === id ? "page" : undefined}
+                  onClick={() => { if (page !== id) go(id); }}>
+                  <Icon size={17} />{label}
+                </button>
+              ))}
+            </nav>
+            <div className="top-actions">
+              <button className="auto-control" role="switch" aria-checked={auto} onClick={toggleAuto}
+                disabled={autoBusy || !st} title="每日自动领取积分">
+                自动领取<span className={"switch" + (auto ? " on" : "")} />
               </button>
-            ))}
-          </nav>
-          <div className="top-actions">
-            <button
-              ref={gwPillRef}
-              type="button"
-              className={"pill gw " + (running ? "on" : "off") + (gwBusy ? " busy" : "") + (gwFx ? " " + gwFx : "")}
-              onClick={toggleGateway}
-              disabled={gwBusy}
-              title="启动 / 停止统一网关"
-            >
-              <span className="gw-aura" aria-hidden="true" />
-              <span className="gw-live" aria-hidden="true" />
-              <span className="gw-orb" aria-hidden="true">
-                <span className="gw-rings">
-                  <i />
-                  <i />
-                </span>
-                <b />
-              </span>
-              <span className="gw-label">
-                <span className="gw-text-off">网关已停止</span>
-                <span className="gw-text-on">网关运行中</span>
-              </span>
-              <span className="pill-action">
-                <span className="act-off">{gwBusy ? "…" : "启动"}</span>
-                <span className="act-on">{gwBusy ? "…" : "停止"}</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className={"pill auto " + (auto ? "on" : "off") + (autoBusy ? " busy" : "")}
-              onClick={toggleAuto}
-              disabled={autoBusy || !st}
-              title="开关每日自动领取积分"
-            >
-              <span className="auto-live" aria-hidden="true" />
-              <span className={"dot " + (auto ? "on" : "off")} />
-              <span className="auto-label">
-                <span className="auto-text-off">自动领取关</span>
-                <span className="auto-text-on">自动领取开</span>
-              </span>
-            </button>
-            <span className="top-meta">
-              {st ? `${st.enabledCount}/${st.accountCount} 启用 · ${fmtCredit(st.creditsTotal)} 积分` : ""}
-            </span>
+              <span className="divider" />
+              {page === "overview" ? (
+                <button className="btn btn-primary" onClick={claimDaily} disabled={claimBusy || !st?.accountCount}>
+                  <Gift size={16} />{claimBusy ? "领取中…" : "一键领取"}
+                </button>
+              ) : (
+                <button className={"mini-gateway" + (running ? " online" : "")} onClick={toggleGateway}
+                  disabled={gwBusy || !st} title={running ? "停止网关" : "启动网关"}>
+                  <Power size={15} />{gwBusy ? "切换中…" : running ? "网关运行中" : "启动网关"}
+                </button>
+              )}
+            </div>
           </div>
-          <IgnitionFx tick={fxTick} anchorRef={gwPillRef} />
         </header>
-
-        <main className="content">
-          {fatal ? (
-            <div className="page">
-              <div className="notice notice-error">{fatal}</div>
+        <main ref={main} className="content">
+          {fatal || syncError ? (
+            <div className="page error-banner">
+              <div className="notice notice-error" role="alert">
+                <span className="grow">{fatal || syncError}</span>
+                <button className="btn btn-sm" onClick={() => fatal ? window.location.reload() : refresh()}>重试</button>
+              </div>
             </div>
           ) : null}
-          {!fatal && page === "overview" ? <Overview /> : null}
-          {!fatal && page === "accounts" ? <Accounts /> : null}
-          {!fatal && page === "gateway" ? <Gateway /> : null}
-          {!fatal && page === "usage" ? <Usage /> : null}
-          {!fatal && page === "system" ? <System /> : null}
+          {st ? <Page /> : !fatal && !syncError ? <div className="loading"><span className="spinner" />正在同步号池…</div> : null}
         </main>
-
-        <div className="toast-layer">
+        <div className="toast-layer" aria-live="polite">
           <AnimatePresence>
             {toasts.map((t) => (
               <motion.div
-                key={t.id}
+                key={t.group || t.id}
                 className={"toast " + (t.kind || "info")}
                 initial={{ opacity: 0, y: 12, scale: 0.97 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}

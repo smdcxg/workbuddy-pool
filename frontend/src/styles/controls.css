@@ -1,0 +1,67 @@
+.platform-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  padding: 16px 18px;
+  transition: background .18s, border-color .18s;
+}
+.platform-filter .row-between { width: 100%; gap: 5px; }
+.platform-filter .row-between:last-child { font-size: 12px; color: var(--text-dim); }
+.platform-filter .row { font-weight: 600; font-size: 14px; }
+.platform-filter .row i { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+.platform-filter .row svg { color: var(--accent); }
+.platform-filter:hover { border-color: var(--accent); }
+.platform-filter[aria-pressed=true] {
+  border-color: var(--accent);
+  background: linear-gradient(110deg, color-mix(in srgb, var(--accent) 15%, var(--panel)), var(--panel));
+}
+.platform-filter .balance { font-size: 23px; font-weight: 600; }
+.platform-filter small, .platform-filter .mute { font-size: 12px; font-weight: 400; color: var(--text-mute); }
+.platform-filter small { margin-left: 8px; }
+.account-card .select { width: auto; }
+.search-box { display: flex; align-items: center; position: relative; }
+.search-box svg { position: absolute; left: 11px; color: var(--text-mute); }
+.search-box input { width: 226px; padding-left: 33px; }
+.account-card .bar { margin-top: 5px; height: 5px; }
+.account-card .bar:not(.danger,.warn) > i { background: var(--accent); }
+.credit-total { font-size: 14px; font-weight: 600; }
+.credit-total .mute { font-size: 12px; font-weight: 400; }
+.account-name { font-size: 14px; font-weight: 500; max-width: 225px; }
+.account-card td:nth-child(2) { max-width: 368px; overflow-wrap: anywhere; }
+.account-card td:nth-child(2) > .row { flex-wrap: wrap; }
+.proxy-cell { max-width: 180px; font-size: 12px; }
+.account-card .is-selected td:first-child { box-shadow: inset 3px 0 var(--accent); }
+.account-card .plat-tag { background: transparent; border: 0; padding: 0; color: var(--text); font-size: 12px; }
+.runtime-details { margin: 15px 0 0; gap: 0 22px; }
+.runtime-details > * { padding: 10px 0; border-top: 1px solid var(--border); }
+.runtime-details dd { text-align: right; }
+.system-general > :last-child { grid-column: 1 / -1; }
+.system-general .stack { gap: 0; }
+.setting-row { padding: 16px 0; gap: 12px; }
+.setting-row:hover { background: transparent; }
+.setting-row .mute { margin-top: 3px; font-size: 12px !important; }
+.setting-icon {
+  background: var(--primary-soft); color: var(--primary); display: grid; place-items: center;
+  width: 34px; height: 34px; border-radius: 10px;
+}
+.system-general .kv {
+  padding: 16px; background: var(--bg-sunken); border-radius: 9px; gap: 14px 22px;
+  margin-bottom: 0;
+}
+.system-general .kv dd { white-space: normal; overflow-wrap: anywhere; }
+.log-list { padding: 8px 10px; background: var(--bg-sunken); border-radius: var(--r); }
+.log-line { line-height: 1.9; }
+.log-level { text-transform: uppercase; color: var(--primary); }
+@media (max-width: 1100px) {
+  .account-card .seg-item { padding: 0 9px; }
+  .account-card .proxy-cell { max-width: 125px; }
+  .account-card .account-name { max-width: 160px; }
+  .platform-filter { padding: 13px; }
+}
+@media (max-width: 520px) {
+  .platform-filter .row-between { flex-wrap: wrap; }
+  .platform-filter small { display: block; margin-left: 0; }
+  .seg { flex-wrap: wrap; }
+  .card-head > .row { flex-wrap: wrap; }
+}

@@ -5,8 +5,8 @@ import ActionMenu from "../components/ActionMenu.jsx";
 import Modal from "../components/Modal.jsx";
 import { acctLabel, copyText, fmtCredit, maskProxy, realNick, shortId } from "../lib/format.js";
 
-const PLAT_LABEL = { workbuddy: "WorkBuddy", qoder: "Qoder", trae: "Trae CN" };
-const PLATFORMS = ["workbuddy", "qoder", "trae"];
+import { Gift, Layers, Plus, RefreshCw, Search } from "lucide-react";
+import { COLORS, PLAT_LABEL, PLATFORMS, poolStats, prettyCredit, quotaOf } from "../lib/metrics.js";
 
 function platTag(platform) {
   return (
@@ -854,8 +854,35 @@ function ReauthModal({ acc, onClose }) {
   );
 }
 
+function PlatformFilters({ accounts, platform, setPlatform }) {
+  return (
+    <div className="grid grid-4 platform-filters" role="group" aria-label="平台筛选">
+      {["all", ...PLATFORMS].map((id) => {
+        const members = id === "all" ? accounts : accounts.filter((a) => a.platform === id);
+        const stats = poolStats(members);
+        return (
+          <button key={id} className="card platform-filter" aria-pressed={platform === id}
+            style={{ "--accent": COLORS[id] || "#64bcff" }} onClick={() => setPlatform(id)}>
+            <span className="row-between">
+              <span className="row">
+                {id === "all" ? <Layers size={16} /> : <i />}
+                {PLAT_LABEL[id] || "全部平台"}
+              </span>
+              <span className="mute">{stats.count} 个账号</span>
+            </span>
+            <span className="balance">{prettyCredit(stats.credits)}<small>剩余积分</small></span>
+            <span className="row-between">
+              <span>启用 {stats.enabled}</span><span>已签到 {stats.checked} / {stats.count}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function Accounts() {
-  const { st, refresh, notify } = useApp();
+  const { st, refresh, notify, claimBusy, claimDaily } = useApp();
   const accounts = st?.accounts || [];
   const [platform, setPlatform] = useState("all");
   const [status, setStatus] = useState("all");
@@ -867,28 +894,30 @@ export default function Accounts() {
   const [delAcc, setDelAcc] = useState(null);
   const [exportBox, setExportBox] = useState(null);
 
-  const counts = useMemo(() => {
-    const by = { all: accounts.length, workbuddy: 0, qoder: 0, trae: 0 };
-    accounts.forEach((a) => {
-      if (by[a.platform] !== undefined) by[a.platform]++;
-    });
-    return by;
-  }, [accounts]);
-
+  const [order, setOrder] = useState("default");
   const invalidCount = accounts.filter((a) => a.invalid).length;
   const checkedCount = accounts.filter((a) => a.todayCheckedIn).length;
 
   const filtered = useMemo(() => {
     const kw = q.trim().toLowerCase();
-    return accounts.filter((a) => {
+    const list = accounts.filter((a) => {
       if (platform !== "all" && a.platform !== platform) return false;
       if (status === "enabled" && !a.enabled) return false;
       if (status === "invalid" && !a.invalid) return false;
+      if (status === "disabled" && a.enabled) return false;
+      if (status === "cooling" && !a.coolingSeconds) return false;
       if (status === "unchecked" && a.todayCheckedIn) return false;
       if (!kw) return true;
       return [a.nickname, a.phone, a.username, a.userId, a.id, a.proxy].some((v) => (v || "").toLowerCase().includes(kw));
     });
-  }, [accounts, platform, status, q]);
+    if (order !== "default") {
+      list.sort((a, b) => {
+        if (a.credits < 0 || b.credits < 0) return Number(a.credits < 0) - Number(b.credits < 0);
+        return order === "asc" ? a.credits - b.credits : b.credits - a.credits;
+      });
+    }
+    return list;
+  }, [accounts, platform, status, q, order]);
 
   const act = useCallback(
     async (key, fn) => {
@@ -910,19 +939,6 @@ export default function Accounts() {
       await Api.WorkBuddyRefreshCredits();
       await refresh();
       notify("积分已刷新", "success");
-    });
-
-  const claimDaily = () =>
-    act("claim", async () => {
-      const res = (await Api.WorkBuddyClaimDaily()) || [];
-      const claimed = res.filter((r) => r.claimed).length;
-      const already = res.filter((r) => r.already).length;
-      const failed = res.filter((r) => r.error).length;
-      await refresh();
-      notify(
-        `领取完成：新领 ${claimed}，今日已领 ${already}${failed ? `，失败 ${failed}` : ""}`,
-        failed ? "error" : "success"
-      );
     });
 
   const setActive = (a) =>
@@ -957,15 +973,13 @@ export default function Accounts() {
     notify(ok ? "账号 ID 已复制" : "复制失败", ok ? "success" : "error");
   };
 
-  const quotaPct = (a) => {
-    if (!a.quotaTotal || a.credits < 0) return 0;
-    return Math.max(0, Math.min(100, (a.credits / a.quotaTotal) * 100));
-  };
+  const quotaPct = (a) => quotaOf(a).pct ?? 0;
 
   const creditTitle = (a) =>
     [
       a.creditsErr ? "查询失败：" + a.creditsErr : "",
       a.plan ? "套餐：" + a.plan : "",
+      quotaOf(a).used !== null ? "已用 " + prettyCredit(quotaOf(a).used) : "",
       a.baseCredits > 0 ? "基础 " + fmtCredit(a.baseCredits) : "",
       a.benefitCredit > 0 ? "平台奖励 " + fmtCredit(a.benefitCredit) : "",
       a.bonusCredits > 0 ? "赠送 " + fmtCredit(a.bonusCredits) : "",
@@ -978,7 +992,7 @@ export default function Accounts() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="page-title">账号</div>
+          <div className="page-title">账号池</div>
           <div className="page-sub">
             共 {accounts.length} 个 · 启用 {st?.enabledCount ?? 0} 个 · 失效 {invalidCount} 个 · 今日已签到{" "}
             {checkedCount} 个
@@ -986,13 +1000,14 @@ export default function Accounts() {
         </div>
         <div className="page-actions">
           <button className="btn btn-primary" onClick={() => setAddOpen(true)}>
-            添加账号
+            <Plus size={16} />添加账号
           </button>
-          <button className="btn" onClick={refreshCredits} disabled={!!busy}>
+          <button className="btn" onClick={refreshCredits} disabled={!!busy || claimBusy || !accounts.length}>
+            <RefreshCw size={15} className={busy === "credits" ? "spinning" : ""}/>
             {busy === "credits" ? "刷新中…" : "刷新积分"}
           </button>
-          <button className="btn" onClick={claimDaily} disabled={!!busy}>
-            {busy === "claim" ? "领取中…" : "一键领取"}
+          <button className="btn" onClick={claimDaily} disabled={!!busy || claimBusy || !accounts.length}>
+            <Gift size={15}/>{claimBusy ? "领取中…" : "一键领取"}
           </button>
           <ActionMenu
             label="更多"
@@ -1030,57 +1045,34 @@ export default function Accounts() {
         </div>
       </div>
 
-      <div className="card">
-        <div className="wrap" style={{ alignItems: "center", justifyContent: "space-between" }}>
-          <div className="wrap">
-            <div className="seg">
-              {[["all", `全部 ${counts.all}`], ...PLATFORMS.map((p) => [p, `${PLAT_LABEL[p]} ${counts[p]}`])].map(
-                ([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={"seg-item" + (platform === id ? " on" : "")}
-                    onClick={() => setPlatform(id)}
-                  >
-                    {label}
-                  </button>
-                )
-              )}
-            </div>
-            <div className="seg">
-              {[
-                ["all", "全部"],
-                ["enabled", "启用"],
-                ["invalid", "失效"],
-                ["unchecked", "未签到"],
-              ].map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={"seg-item" + (status === id ? " on" : "")}
-                  onClick={() => setStatus(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+      <PlatformFilters accounts={accounts} platform={platform} setPlatform={setPlatform} />
+      <div className="card flush account-card">
+        <div className="card-head">
+          <div className="seg" aria-label="账号状态">
+            {[
+              ["all", "全部"], ["enabled", "启用"], ["disabled", "停用"], ["invalid", "失效"],
+              ["cooling", "冷却中"], ["unchecked", "未签到"],
+            ].map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={status === id}
+                className={"seg-item" + (status === id ? " on" : "")} onClick={() => setStatus(id)}>
+                {label}
+              </button>
+            ))}
           </div>
-          <div className="row" style={{ gap: "var(--sp-3)", alignItems: "center" }}>
-            <input
-              className="input"
-              style={{ width: 220 }}
-              placeholder="搜索昵称 / 手机号 / ID / 代理"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-            />
-            <span className="mute nowrap">
-              显示 {filtered.length} / {accounts.length}
-            </span>
+          <div className="wrap row">
+            <span className="mute">显示 {filtered.length} / {accounts.length}</span>
+            <select className="select" value={order} aria-label="积分排序" onChange={(e) => setOrder(e.target.value)}>
+              <option value="default">默认排序</option>
+              <option value="desc">积分从高到低</option>
+              <option value="asc">积分从低到高</option>
+            </select>
+            <label className="search-box">
+              <Search size={15} />
+              <input className="input" placeholder="搜索昵称 / 手机号 / ID / 代理"
+                value={q} onChange={(e) => setQ(e.target.value)} />
+            </label>
           </div>
         </div>
-      </div>
-
-      <div className="card flush">
         {accounts.length === 0 ? (
           <div className="empty">
             <div className="empty-title">号池还是空的</div>
@@ -1110,7 +1102,7 @@ export default function Accounts() {
                 <tr>
                   <th>平台</th>
                   <th>账号</th>
-                  <th>积分</th>
+                  <th>剩余积分 / 总量</th>
                   <th>签到</th>
                   <th>代理</th>
                   <th>启用</th>
@@ -1119,11 +1111,11 @@ export default function Accounts() {
               </thead>
               <tbody>
                 {filtered.map((a) => (
-                  <tr key={a.id}>
+                  <tr key={a.id} className={a.active ? "is-selected" : ""} style={{ "--accent": COLORS[a.platform] }}>
                     <td>{platTag(a.platform)}</td>
                     <td>
                       <div className="row" style={{ gap: 6, alignItems: "center" }}>
-                        <span className="truncate" title={acctLabel(a)}>
+                        <span className="truncate account-name" title={acctLabel(a)}>
                           {acctLabel(a)}
                         </span>
                         {a.active ? <span className="tag tag-primary">当前</span> : null}
@@ -1146,9 +1138,9 @@ export default function Accounts() {
                       </div>
                     </td>
                     <td style={{ minWidth: 150 }} title={creditTitle(a)}>
-                      <div className="mono">
-                        {fmtCredit(a.credits)}
-                        {a.quotaTotal ? <span className="mute"> / {fmtCredit(a.quotaTotal)}</span> : null}
+                      <div className="credit-total">
+                        {prettyCredit(a.credits)}
+                        {a.quotaTotal ? <span className="mute"> / {prettyCredit(a.quotaTotal)}</span> : null}
                       </div>
                       {a.credits >= 0 && a.quotaTotal ? (
                         <div className={"bar" + (quotaPct(a) < 15 ? " danger" : quotaPct(a) < 35 ? " warn" : "")}>
@@ -1188,7 +1180,7 @@ export default function Accounts() {
                         </div>
                       ) : null}
                     </td>
-                    <td className="mono mute nowrap" title={a.proxy || "直连"}>
+                    <td className="mono mute truncate proxy-cell" title={maskProxy(a.proxy) || "直连"}>
                       {maskProxy(a.proxy) || "直连"}
                     </td>
                     <td>
@@ -1196,6 +1188,7 @@ export default function Accounts() {
                         type="button"
                         className={"switch" + (a.enabled ? " on" : "")}
                         aria-label={a.enabled ? "停用账号" : "启用账号"}
+                        role="switch" aria-checked={a.enabled} disabled={!!busy}
                         onClick={() => toggleEnabled(a)}
                       />
                     </td>

@@ -1,18 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useApp } from "../lib/app-context.js";
-import { Api } from "../lib/wails.js";
-import { Stagger, StaggerItem, useReducedMotion } from "../lib/motion.jsx";
-import AnimatedNumber from "../components/AnimatedNumber.jsx";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Activity, ArrowDownToLine, ArrowUpFromLine, ChartColumn, CircleDollarSign, RefreshCw } from "lucide-react";
+import { Stagger } from "../lib/motion.jsx";
 import RequestDetailModal from "../components/RequestDetail.jsx";
-import { CHART_COLORS, ChartLegend, CostBars, Donut, TokensTrend } from "../components/charts.jsx";
+import { DailyBars, ModelRanking, RangeSwitch, UsageCharts } from "../components/charts.jsx";
+import { Metric, Sparkline } from "../components/Metrics.jsx";
 import { fmtCost, fmtTokens } from "../lib/format.js";
-
-const PLAT_LABEL = { workbuddy: "WorkBuddy", qoder: "Qoder", trae: "Trae CN" };
-const RANGES = [
-  [7, "7 天"],
-  [14, "14 天"],
-  [30, "30 天"],
-];
+import { COLORS, PLAT_LABEL, prettyNumber, requestOK } from "../lib/metrics.js";
+import { useUsage } from "../lib/useUsage.js";
 
 function platTag(platform) {
   return (
@@ -24,74 +18,35 @@ function platTag(platform) {
 }
 
 function statusTag(r) {
-  if (r.error) return <span className="tag tag-danger">失败</span>;
+  if (r.error) return <span className="tag tag-danger">{r.status || "失败"}</span>;
   if (r.status >= 200 && r.status < 300) return <span className="tag tag-success">{r.status}</span>;
   if (r.status >= 400 && r.status < 500) return <span className="tag tag-warning">{r.status}</span>;
   return <span className="tag tag-danger">{r.status || "—"}</span>;
 }
 
 export default function Usage() {
-  const { st, notify } = useApp();
-  const reduce = useReducedMotion();
   const [days, setDays] = useState(7);
-  const [usage, setUsage] = useState([]);
-  const [recent, setRecent] = useState([]);
+  const data = useUsage(days);
+  const { usage, recent, totals, calendar, stats, busy, load, error, ready } = data;
+  const requests = useRef(null);
+  const jumpToLogs = useRef(new URLSearchParams(window.location.search).get("tab") === "requests");
+  useEffect(() => {
+    if (!busy && jumpToLogs.current) {
+      jumpToLogs.current = false;
+      requests.current?.scrollIntoView();
+    }
+  }, [busy]);
   const [sel, setSel] = useState("");
   const [logFilter, setLogFilter] = useState("all");
   const [q, setQ] = useState("");
-  const [busy, setBusy] = useState(false);
   const [detailId, setDetailId] = useState(null);
-
-  const load = useCallback(async () => {
-    setBusy(true);
-    try {
-      const [u, r] = await Promise.all([Api.WorkBuddyUsage(days), Api.WorkBuddyRecentRequests()]);
-      setUsage(u || []);
-      setRecent(r || []);
-    } catch (e) {
-      notify("读取用量失败：" + (e?.message || e), "error");
-    } finally {
-      setBusy(false);
-    }
-  }, [days, notify]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const totals = useMemo(() => {
-    const t = { requests: 0, prompt: 0, completion: 0, total: 0, cost: 0, estimated: false };
-    usage.forEach((d) => {
-      t.requests += d.requests || 0;
-      t.prompt += d.promptTokens || 0;
-      t.completion += d.completionTokens || 0;
-      t.total += d.totalTokens || 0;
-      t.cost += d.cost || 0;
-      if (d.estimated) t.estimated = true;
-    });
-    return t;
-  }, [usage]);
-
-  const byPlatform = useMemo(() => {
-    const acc = {};
-    usage.forEach((d) =>
-      (d.rows || []).forEach((r) => {
-        acc[r.platform] = (acc[r.platform] || 0) + (r.totalTokens || 0);
-      })
-    );
-    return Object.entries(acc)
-      .filter(([, v]) => v > 0)
-      .sort((a, b) => b[1] - a[1])
-      .map(([k, v]) => ({ name: PLAT_LABEL[k] || k, value: v, color: CHART_COLORS[k] || CHART_COLORS.series[0] }));
-  }, [usage]);
-
   const day = useMemo(() => usage.find((d) => d.date === sel) || usage[0] || null, [usage, sel]);
 
   const logs = useMemo(() => {
     const kw = q.trim().toLowerCase();
     return recent.filter((r) => {
-      if (logFilter === "ok" && (r.error || !(r.status >= 200 && r.status < 300))) return false;
-      if (logFilter === "err" && !r.error && r.status >= 200 && r.status < 300) return false;
+      if (logFilter === "ok" && !requestOK(r)) return false;
+      if (logFilter === "err" && requestOK(r)) return false;
       if (!kw) return true;
       return [r.model, r.native, r.account, r.platform].some((v) => (v || "").toLowerCase().includes(kw));
     });
@@ -101,109 +56,49 @@ export default function Usage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="page-title">用量</div>
-          <div className="page-sub">
-            近 {days} 天 · 请求 {totals.requests} 次 · {fmtTokens(totals.total)} tokens
-            {totals.estimated ? " · 含估算" : ""}
-          </div>
+          <div className="page-title">用量分析</div>
+          <div className="page-sub">近 {days} 天{ready && ` · 共 ${prettyNumber(totals.total)} Token`}{totals.estimated && " · 含估算"}</div>
         </div>
         <div className="page-actions">
-          <div className="seg">
-            {RANGES.map(([n, label]) => (
-              <button
-                key={n}
-                type="button"
-                className={"seg-item" + (days === n ? " on" : "")}
-                onClick={() => setDays(n)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <RangeSwitch days={days} onChange={setDays} />
           <button className="btn" onClick={load} disabled={busy}>
-            {busy ? "刷新中…" : "刷新"}
+            <RefreshCw size={15} className={busy ? "spinning" : ""} />刷新
           </button>
         </div>
       </div>
-
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
+      {!ready && busy && <div className="loading">正在读取用量…</div>}
+      {ready && <>
       <Stagger className="grid grid-4">
-        <StaggerItem className="kpi">
-          <div className="kpi-label">请求</div>
-          <div className="kpi-value">
-            <AnimatedNumber value={totals.requests} />
-            <span className="kpi-unit">次</span>
-          </div>
-          <div className="kpi-foot">累计失败 {st?.requestErrors ?? 0} 次</div>
-        </StaggerItem>
-        <StaggerItem className="kpi">
-          <div className="kpi-label">输入 token</div>
-          <div className="kpi-value">
-            <AnimatedNumber value={totals.prompt} format={(v) => fmtTokens(v)} />
-          </div>
-          <div className="kpi-foot">提示词与上下文</div>
-        </StaggerItem>
-        <StaggerItem className="kpi">
-          <div className="kpi-label">输出 token</div>
-          <div className="kpi-value">
-            <AnimatedNumber value={totals.completion} format={(v) => fmtTokens(v)} />
-          </div>
-          <div className="kpi-foot">模型生成内容</div>
-        </StaggerItem>
-        <StaggerItem className="kpi">
-          <div className="kpi-label">费用估算</div>
-          <div className="kpi-value">
-            <AnimatedNumber value={totals.cost} format={(v) => fmtCost(v) || "0"} />
-          </div>
-          <div className="kpi-foot">{totals.cost > 0 ? "按网关页配置的单价计算" : "未配置单价"}</div>
-        </StaggerItem>
+        <Metric label="成功请求" icon={Activity} value={totals.requests} color={COLORS.trae}
+          note={`日均 ${(totals.requests / days).toFixed(1)} 次`}>
+          <Sparkline values={calendar.map((d) => d.requests).reverse()} title="成功请求趋势"/>
+        </Metric>
+        <Metric label="输入 Token" icon={ArrowDownToLine} value={totals.prompt} format={fmtTokens} color={COLORS.in}
+          note={totals.total ? `占比 ${(100 * totals.prompt / totals.total).toFixed(1)}%` : "暂无用量"}>
+          <Sparkline values={calendar.map((d) => d.promptTokens).reverse()} title="输入趋势" />
+        </Metric>
+        <Metric label="输出 Token" icon={ArrowUpFromLine} value={totals.completion} format={fmtTokens} color={COLORS.out}
+          note={totals.total ? `占比 ${(100 * totals.completion / totals.total).toFixed(1)}%` : "暂无用量"}>
+          <Sparkline values={calendar.map((d) => d.completionTokens).reverse()} title="输出趋势" />
+        </Metric>
+        <Metric label="估算费用" icon={CircleDollarSign} value={totals.cost || null} format={fmtCost} color="#ffb555"
+          note={totals.cost ? "按已配置单价计算" : "暂无计费数据"}>
+          <Sparkline values={calendar.map((d) => d.cost).reverse()} title="费用趋势" />
+        </Metric>
       </Stagger>
-
-      <div className="grid grid-sidebar">
+      <UsageCharts data={data} days={days} />
+      <div className="grid grid-2">
         <div className="card">
           <div className="card-head">
-            <div>
-              <div className="card-title">Token 趋势</div>
-              <div className="card-sub">按天堆叠，输入 / 输出</div>
-            </div>
+            <div className="card-title"><ChartColumn size={18}/>费用趋势</div>
+            <span className="mute">近 {days} 天 · 每日估算</span>
           </div>
-          <TokensTrend data={usage} height={220} reduce={reduce} />
-          <ChartLegend
-            items={[
-              { label: "输入", color: CHART_COLORS.in, value: fmtTokens(totals.prompt) },
-              { label: "输出", color: CHART_COLORS.out, value: fmtTokens(totals.completion) },
-            ]}
-          />
+          {totals.cost ? <DailyBars data={calendar} cost /> : <div className="chart-empty">网关配置单价后可查看费用趋势</div>}
         </div>
-        <div className="card">
-          <div className="card-head">
-            <div>
-              <div className="card-title">平台占比</div>
-              <div className="card-sub">按 token 总量</div>
-            </div>
-          </div>
-          <Donut
-            data={byPlatform}
-            height={180}
-            reduce={reduce}
-            centerValue={fmtTokens(totals.total)}
-            centerLabel="总 token"
-            fmt={fmtTokens}
-          />
-          <ChartLegend items={byPlatform.map((d) => ({ label: d.name, color: d.color, value: fmtTokens(d.value) }))} />
-        </div>
+        <ModelRanking data={data.byModel} days={days} />
       </div>
-
-      <div className="card">
-        <div className="card-head">
-          <div>
-            <div className="card-title">费用趋势</div>
-            <div className="card-sub">按天估算费用</div>
-          </div>
-        </div>
-        <CostBars data={usage} height={180} reduce={reduce} />
-      </div>
-
-      <div className="grid grid-sidebar">
+      <div className="grid grid-2 usage-details">
         <div className="card flush">
           <div className="card-head">
             <div>
@@ -295,12 +190,13 @@ export default function Usage() {
         </div>
       </div>
 
-      <div className="card flush">
+      <div className="card flush" ref={requests}>
         <div className="card-head">
           <div>
             <div className="card-title">请求记录</div>
             <div className="card-sub">
-              最近 {recent.length} 条 · 显示 {logs.length} 条
+              最近 {recent.length} 条 · 成功 {stats.ok} · 失败 {stats.errors} · 显示 {logs.length} 条
+              {stats.avgMs != null && ` · 成功请求平均耗时 ${stats.avgMs} ms`}
             </div>
           </div>
           <div className="row" style={{ gap: "var(--sp-2)" }}>
@@ -380,6 +276,7 @@ export default function Usage() {
         )}
       </div>
 
+      </>}
       <RequestDetailModal id={detailId} onClose={() => setDetailId(null)} />
     </div>
   );

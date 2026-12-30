@@ -3,7 +3,7 @@ import Modal from "./Modal.jsx";
 import { Api } from "../lib/wails.js";
 import { copyText, fmtTokens } from "../lib/format.js";
 
-const PLAT_LABEL = { workbuddy: "WorkBuddy", qoder: "Qoder", trae: "Trae CN" };
+import { PLAT_LABEL } from "../lib/metrics.js";
 const ROLE_LABEL = {
   system: "系统",
   developer: "系统",

@@ -1,259 +1,170 @@
-// 图表统一封装：Recharts + 全局暗色主题，所有图表共用同一套配色与提示框。
-import { useId } from "react";
+import { memo, useId } from "react";
 import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
+  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
+  ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
+import { ChartPie, ChartSpline, TrendingUp } from "lucide-react";
+import { useReducedMotion } from "../lib/motion.jsx";
+import { COLORS, prettyNumber } from "../lib/metrics.js";
 import { fmtCost, fmtTokens } from "../lib/format.js";
 
-export const CHART_COLORS = {
-  in: "#3b82f6",
-  out: "#8b5cf6",
-  workbuddy: "#3b82f6",
-  qoder: "#8b5cf6",
-  trae: "#10b981",
-  ok: "#10b981",
-  err: "#ef4444",
-  used: "rgba(255,255,255,0.09)",
-  series: ["#3b82f6", "#8b5cf6", "#10b981", "#06b6d4", "#f59e0b", "#ef4444"],
-};
+export function RangeSwitch({ days, onChange }) {
+  return (
+    <div className="seg" role="group" aria-label="统计范围">
+      {[7, 14, 30].map((n) => (
+        <button key={n} className={"seg-item" + (days === n ? " on" : "")}
+          aria-pressed={days === n} onClick={() => onChange(n)}>{n} 天</button>
+      ))}
+    </div>
+  );
+}
 
-const GRID = "rgba(255,255,255,0.05)";
-
-function Tip({ active, payload, label, fmt }) {
-  if (!active || !payload || !payload.length) return null;
+function Tip({ active, payload, fmt }) {
+  if (!active || !payload?.length) return null;
+  const row = payload[0].payload;
   return (
     <div className="chart-tip">
-      {label ? <div className="chart-tip-title">{label}</div> : null}
+      <div className="chart-tip-title">{row.date}{row.estimated ? " · 含估算" : ""}</div>
       {payload.map((p) => (
-        <div className="chart-tip-row" key={p.dataKey || p.name}>
-          <span className="chart-tip-key">
-            <span className="chart-tip-dot" style={{ background: p.color || p.payload?.color }} />
-            {p.name}
-          </span>
-          <span>{fmt ? fmt(p.value) : p.value}</span>
+        <div className="chart-tip-row" key={p.dataKey}>
+          <span className="chart-tip-key"><i style={{ background: p.color }} />{p.name}</span>
+          <b>{fmt(p.value)}</b>
         </div>
       ))}
+      {payload.length > 1 && <div className="chart-tip-row">合计<b>{prettyNumber(row.totalTokens)}</b></div>}
     </div>
   );
 }
 
-export function ChartLegend({ items = [] }) {
-  if (!items.length) return null;
-  return (
-    <div className="chart-legend">
-      {items.map((it) => (
-        <span className="chart-legend-item" key={it.label}>
-          <span className="chart-legend-dot" style={{ background: it.color }} />
-          {it.label}
-          {it.value !== undefined ? <span className="dim">{it.value}</span> : null}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-const shortDate = (d) => (d || "").slice(5);
-
-// TokensTrend：按天堆叠展示输入/输出 token。
-export function TokensTrend({ data = [], height = 200, reduce = false, delay = 0 }) {
+const shortDate = (d) => d.slice(5).replace("-", "/");
+const axes = { tickLine: false, axisLine: false, tickMargin: 8 };
+// 启停网关及日志更新不改变用量，保留图表实例和已计算好的曲线。
+const TokensTrend = memo(function TokensTrend({ calendar }) {
   const uid = useId().replace(/:/g, "");
-  const begin = delay * 1000;
-  const anim = { isAnimationActive: !reduce, animationBegin: begin, animationDuration: 900 };
-  const rows = data
-    .slice()
-    .reverse()
-    .map((d) => ({ date: shortDate(d.date), 输入: d.promptTokens || 0, 输出: d.completionTokens || 0 }));
-  if (!rows.length) return <div className="chart-empty">暂无用量数据</div>;
+  const reduce = useReducedMotion();
+  const series = [["promptTokens", "输入", COLORS.in], ["completionTokens", "输出", COLORS.out]];
   return (
-    <div className="chart" style={{ height }}>
+    <div className="trend-plot">
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={rows} margin={{ top: 6, right: 6, left: -14, bottom: 0 }}>
+        <AreaChart data={[...calendar].reverse()} margin={{ top: 12, right: 18, left: 0, bottom: 2 }}>
           <defs>
-            <linearGradient id={`in${uid}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={CHART_COLORS.in} stopOpacity={0.5} />
-              <stop offset="100%" stopColor={CHART_COLORS.in} stopOpacity={0.03} />
-            </linearGradient>
-            <linearGradient id={`out${uid}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={CHART_COLORS.out} stopOpacity={0.5} />
-              <stop offset="100%" stopColor={CHART_COLORS.out} stopOpacity={0.03} />
-            </linearGradient>
+            {series.map(([key, , color]) => (
+              <linearGradient key={key} id={key + uid} x1="0" y1="0" x2="0" y2="1">
+                <stop stopColor={color} stopOpacity=".39" />
+                <stop offset="1" stopColor={color} stopOpacity=".015" />
+              </linearGradient>
+            ))}
           </defs>
-          <CartesianGrid vertical={false} stroke={GRID} />
-          <XAxis dataKey="date" tickLine={false} axisLine={false} />
-          <YAxis tickFormatter={fmtTokens} tickLine={false} axisLine={false} width={48} />
-          <Tooltip content={<Tip fmt={fmtTokens} />} cursor={{ stroke: "rgba(255,255,255,0.12)" }} />
-          <Area
-            type="monotone"
-            dataKey="输入"
-            stackId="1"
-            stroke={CHART_COLORS.in}
-            strokeWidth={1.6}
-            fill={`url(#in${uid})`}
-            {...anim}
-          />
-          <Area
-            type="monotone"
-            dataKey="输出"
-            stackId="1"
-            stroke={CHART_COLORS.out}
-            strokeWidth={1.6}
-            fill={`url(#out${uid})`}
-            {...anim}
-          />
+          <CartesianGrid vertical={false} strokeDasharray="4 5" />
+          <XAxis {...axes} dataKey="date" tickFormatter={shortDate} minTickGap={22} />
+          <YAxis {...axes} tickFormatter={fmtTokens} width={47} allowDecimals={false} />
+          <Tooltip content={<Tip fmt={prettyNumber} />} cursor={{ stroke: "#5375a3", strokeDasharray: "4 4" }} />
+          {series.map(([key, name, color]) => (
+            <Area key={key} type="monotone" dataKey={key} name={name} stroke={color} strokeWidth={2.4}
+              isAnimationActive={!reduce} animationDuration={540}
+              activeDot={{ r: 5, strokeWidth: 2 }}
+              dot={calendar.length === 7 ? { r: 3, fill: "#132444", strokeWidth: 2 } : false}
+              fill={`url(#${key + uid})`} />
+          ))}
         </AreaChart>
       </ResponsiveContainer>
     </div>
   );
-}
+});
 
-// UsageBars：按天堆叠柱状图（输入/输出）。
-export function UsageBars({ data = [], height = 200, reduce = false }) {
-  const rows = data
-    .slice()
-    .reverse()
-    .map((d) => ({ date: shortDate(d.date), 输入: d.promptTokens || 0, 输出: d.completionTokens || 0 }));
-  if (!rows.length) return <div className="chart-empty">暂无用量数据</div>;
+export const DailyBars = memo(function DailyBars({ data, cost = false }) {
+  const reduce = useReducedMotion();
   return (
-    <div className="chart" style={{ height }}>
+    <div className="daily-bars">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={rows} margin={{ top: 6, right: 6, left: -14, bottom: 0 }}>
-          <CartesianGrid vertical={false} stroke={GRID} />
-          <XAxis dataKey="date" tickLine={false} axisLine={false} />
-          <YAxis tickFormatter={fmtTokens} tickLine={false} axisLine={false} width={48} />
-          <Tooltip content={<Tip fmt={fmtTokens} />} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
-          <Bar dataKey="输入" stackId="1" fill={CHART_COLORS.in} radius={[0, 0, 0, 0]} isAnimationActive={!reduce} />
-          <Bar dataKey="输出" stackId="1" fill={CHART_COLORS.out} radius={[3, 3, 0, 0]} isAnimationActive={!reduce} />
+        <BarChart data={[...data].reverse()} margin={{ top: 10, right: 6, left: 0, bottom: 0 }}>
+          <CartesianGrid vertical={false} strokeDasharray="4 5" />
+          <XAxis dataKey="date" tickFormatter={shortDate} {...axes} minTickGap={14}/>
+          <YAxis tickFormatter={cost ? (n) => n ? fmtCost(n) : "0" : fmtTokens} width={53} {...axes} allowDecimals={cost} />
+          <Tooltip content={<Tip fmt={cost ? fmtCost : prettyNumber} />} cursor={{ fill: "#ffffff08" }} />
+          <Bar dataKey={cost ? "cost" : "requests"} name={cost ? "费用" : "成功请求"}
+            fill={cost ? COLORS.out : COLORS.in} radius={[4,4,0,0]} maxBarSize={32}
+            animationDuration={400} isAnimationActive={!reduce}/>
         </BarChart>
       </ResponsiveContainer>
     </div>
   );
-}
+});
 
-// CostBars：按天费用柱状图。
-export function CostBars({ data = [], height = 200, reduce = false }) {
-  const rows = data
-    .slice()
-    .reverse()
-    .map((d) => ({ date: shortDate(d.date), 费用: Number((d.cost || 0).toFixed(4)) }));
-  if (!rows.length) return <div className="chart-empty">暂无费用数据</div>;
+const PlatformMix = memo(function PlatformMix({ data, total }) {
+  const reduce = useReducedMotion();
   return (
-    <div className="chart" style={{ height }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={rows} margin={{ top: 6, right: 6, left: -14, bottom: 0 }}>
-          <CartesianGrid vertical={false} stroke={GRID} />
-          <XAxis dataKey="date" tickLine={false} axisLine={false} />
-          <YAxis tickFormatter={(v) => fmtCost(v)} tickLine={false} axisLine={false} width={48} />
-          <Tooltip content={<Tip fmt={(v) => fmtCost(v)} />} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
-          <Bar dataKey="费用" fill={CHART_COLORS.in} radius={[3, 3, 0, 0]} isAnimationActive={!reduce} />
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
-// Donut：环形占比图，data 形如 [{ name, value, color }]。
-export function Donut({ data = [], height = 180, centerValue, centerLabel, reduce = false, fmt, delay = 0 }) {
-  const total = data.reduce((s, d) => s + (Number(d.value) || 0), 0);
-  if (!data.length || total <= 0) return <div className="chart-empty">暂无数据</div>;
-  return (
-    <div className="chart" style={{ height, position: "relative" }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <PieChart>
-          <Pie
-            data={data}
-            dataKey="value"
-            nameKey="name"
-            innerRadius="62%"
-            outerRadius="88%"
-            paddingAngle={2}
-            stroke="none"
-            isAnimationActive={!reduce}
-            animationBegin={delay * 1000}
-            animationDuration={900}
-          >
-            {data.map((d, i) => (
-              <Cell key={d.name || i} fill={d.color || CHART_COLORS.series[i % CHART_COLORS.series.length]} />
-            ))}
-          </Pie>
-          <Tooltip content={<Tip fmt={fmt || fmtTokens} />} />
-        </PieChart>
-      </ResponsiveContainer>
-      {centerValue !== undefined ? (
-        <div className="donut-center" style={{ position: "absolute", inset: 0 }}>
-          <div className="donut-center-value">{centerValue}</div>
-          {centerLabel ? <div className="donut-center-label">{centerLabel}</div> : null}
+    <div className="mix">
+      <div className="ring">
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie data={data} dataKey="value" nameKey="name" innerRadius="74%" outerRadius="95%" paddingAngle={3}
+              startAngle={90} endAngle={-270} stroke="none" cornerRadius={3} isAnimationActive={!reduce} animationBegin={0} animationDuration={440}>
+              {data.map((d) => <Cell key={d.id} fill={d.color} />)}
+            </Pie>
+          </PieChart>
+        </ResponsiveContainer>
+        <div className="ring-value" title={prettyNumber(total)}>
+          <strong>{fmtTokens(total)}</strong>总 Token
         </div>
-      ) : null}
+      </div>
+      <div className="mix-list">
+        {data.map((p) => (
+          <div className="mix-entry" key={p.id} title={prettyNumber(p.value) + " Token"}>
+            <span className="chart-tip-key"><i style={{ background: p.color }} />{p.name}</span>
+            <strong>{(100 * p.value / total).toFixed(1)}%</strong>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+});
+
+export function UsageCharts({ data, days, onChange }) {
+  const { calendar, totals, byPlatform } = data;
+  if (!data.ready) return data.busy ? <div className="loading">正在读取用量…</div> : null;
+  return (
+    <div className="grid grid-sidebar charts-row">
+      <section className="card trend-panel">
+        <div className="card-head">
+          <div className="card-title"><ChartSpline size={18} />Token 趋势</div>
+          {onChange && <RangeSwitch days={days} onChange={onChange} />}
+        </div>
+        <div className="chart-key">
+          <span className="chart-tip-key"><i style={{ background: COLORS.in }} />输入 <b>{fmtTokens(totals.prompt)}</b></span>
+          <span className="chart-tip-key"><i style={{ background: COLORS.out }} />输出 <b>{fmtTokens(totals.completion)}</b></span>
+          {totals.estimated && <span className="mute">含估算</span>}
+        </div>
+        {totals.total ? <TokensTrend calendar={calendar} /> : <div className="chart-empty">近 {days} 天暂无 Token 用量</div>}
+      </section>
+      <section className="card mix-panel">
+        <div className="card-head">
+          <div className="card-title"><ChartPie size={18} />平台用量占比</div>
+          <span className="mute">近 {days} 天</span>
+        </div>
+        {byPlatform.length ? <PlatformMix data={byPlatform} total={totals.total} /> : <div className="chart-empty">暂无平台用量</div>}
+      </section>
     </div>
   );
 }
 
-// ModelBars：按 token 排序的横向条，data 形如 [{ name, value, color }]。
-export function ModelBars({ data = [], reduce = false, delay = 0 }) {
-  if (!data.length) return <div className="chart-empty">暂无模型数据</div>;
-  const height = Math.max(160, data.length * 34 + 28);
+export function ModelRanking({ data, days }) {
   return (
-    <div className="chart" style={{ height }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} layout="vertical" margin={{ top: 4, right: 16, left: 0, bottom: 0 }} barSize={12}>
-          <CartesianGrid horizontal={false} stroke={GRID} />
-          <XAxis type="number" tickFormatter={fmtTokens} tickLine={false} axisLine={false} />
-          <YAxis type="category" dataKey="name" width={150} tickLine={false} axisLine={false} />
-          <Tooltip content={<Tip fmt={fmtTokens} />} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
-          <Bar
-            dataKey="value"
-            name="tokens"
-            radius={[0, 3, 3, 0]}
-            isAnimationActive={!reduce}
-            animationBegin={delay * 1000}
-            animationDuration={900}
-          >
-            {data.map((d, i) => (
-              <Cell key={d.name || i} fill={d.color || CHART_COLORS.series[i % CHART_COLORS.series.length]} />
-            ))}
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
-// RequestsTrend：按天请求数柱状图。
-export function RequestsTrend({ data = [], height = 200, reduce = false, delay = 0 }) {
-  const rows = data
-    .slice()
-    .reverse()
-    .map((d) => ({ date: shortDate(d.date), 请求: d.requests || 0 }));
-  if (!rows.length) return <div className="chart-empty">暂无请求数据</div>;
-  return (
-    <div className="chart" style={{ height }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={rows} margin={{ top: 6, right: 6, left: -18, bottom: 0 }}>
-          <CartesianGrid vertical={false} stroke={GRID} />
-          <XAxis dataKey="date" tickLine={false} axisLine={false} />
-          <YAxis tickLine={false} axisLine={false} width={48} />
-          <Tooltip content={<Tip fmt={(v) => `${v} 次`} />} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
-          <Bar
-            dataKey="请求"
-            fill={CHART_COLORS.in}
-            radius={[3, 3, 0, 0]}
-            isAnimationActive={!reduce}
-            animationBegin={delay * 1000}
-            animationDuration={900}
-          />
-        </BarChart>
-      </ResponsiveContainer>
+    <div className="card">
+      <div className="card-head">
+        <div className="card-title"><TrendingUp size={18} />模型用量排行</div>
+        <span className="mute">近 {days} 天 · Token</span>
+      </div>
+      {!data.length && <div className="chart-empty">暂无模型用量</div>}
+      <ol className="ranking">
+        {data.slice(0, 6).map(({ name, value }) => (
+          <li key={name} title={name + " · " + prettyNumber(value)}>
+            <span className="truncate">{name}</span>
+            <div className="bar"><i style={{ width: value / data[0].value * 100 + "%" }} /></div>
+            <strong>{fmtTokens(value)}</strong>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

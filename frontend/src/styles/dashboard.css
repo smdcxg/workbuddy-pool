@@ -1,0 +1,87 @@
+.kpi {
+  position: relative;
+  padding: 15px 19px;
+  gap: 5px;
+  isolation: isolate;
+  overflow: hidden;
+  transition: border-color var(--dur);
+}
+.kpi.wide-number .mini-bars, .kpi.wide-number .mini-plot, .kpi.wide-number .mini-ring { display: none; }
+.kpi.long-number .kpi-value { font-size: 20px; overflow-wrap: anywhere; }
+.empty > svg { color: var(--primary); }
+.empty > strong { color: var(--text); font-size: 14px; }
+.kpi:hover { border-color: var(--border-strong); }
+.kpi-label { gap: 8px; font-size: 13px; }
+.kpi-label > svg { color: var(--accent); }
+.kpi-value { font-size: clamp(24px, 2.25vw, 33px); letter-spacing: -.02em; font-weight: 650; }
+.kpi-unit { font-size: 17px; margin-left: 6px; }
+.kpi-foot { font-size: 12px; display: flex; align-items: center; gap: 4px; min-height: 18px; }
+.mini-plot, .mini-ring, .mini-bars { position: absolute; right: 17px; color: var(--accent); z-index: -1; }
+.mini-plot { width: 34%; max-width: 112px; bottom: 20px; }
+.mini-ring {
+  top: 50%; transform: translateY(-50%); width: 21%; max-width: 59px; aspect-ratio: 1;
+  display: grid; place-items: center; font-size: 11px;
+}
+.mini-ring > svg:first-child { position: absolute; inset: 0; width: 100%; transform: rotate(-90deg); }
+.mini-bars { height: 38px; width: 29%; display: flex; align-items: flex-end; justify-content: flex-end; gap: 7%; bottom: 22px; }
+.mini-bars i {
+  width: 13%; border-radius: 3px 3px 1px 1px;
+  background: linear-gradient(var(--accent),#ea8a263b);
+}
+.icon-action, .text-link {
+  border: 0; background: transparent; color: var(--text-mute); padding: 0;
+  display: inline-flex; gap: 5px; align-items: center; justify-content: center;
+}
+.icon-action { width: 21px; height: 19px; border-radius: 4px; }
+.icon-action:hover { color: var(--text); background: var(--panel-3); }
+.text-link { color: var(--primary); font-size: 12px; }
+.text-link svg { width: 14px; height: 14px; }
+.text-link:hover { color: #a6caff; }
+.good { color: var(--success); }
+.bad { color: var(--danger); }
+.pool-panel, .recent-panel { padding: 18px 20px; }
+.pool-list, .recent-list { max-height: 287px; overflow-y: auto; }
+.pool-line, .request-line {
+  background: transparent;
+  display: grid;
+  text-align: left;
+  gap: 12px;
+  width: 100%; align-items: center;
+  padding: 0 6px; border: 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.pool-line:hover, .request-line:hover { background: var(--panel-2); }
+.pool-line:last-child, .request-line:last-child { border-bottom: none; }
+.pool-line {
+  height: 54px;
+  grid-template-columns: 98px minmax(0,1fr) minmax(110px, 25%) 55px 54px;
+}
+.pool-line.current { background: #3981ff0d; border-radius: 8px; border: 1px solid #3c83ff4a; }
+.pool-line .tag { justify-self: center; }
+.platform { display: inline-flex; align-items: center; gap: 7px; }
+.platform i { border-radius: 50%; width: 7px; height: 7px; background: var(--accent); }
+.credit-cell { display: flex; flex-direction: column; gap: 4px; margin-right: 10px; }
+.credit-cell small { color: var(--text-mute); font-size: 11px; }
+.credit-cell .bar { height: 4px; }
+.credit-cell .bar > i { background: var(--accent); }
+.swap { color: var(--primary); text-align: center; }
+.recent-summary { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; font-size: 12px; color: var(--text-dim); margin: 17px 0 6px; }
+.recent-list { max-height: 247px; }
+.request-line { height: 41px; grid-template-columns: 7px 1fr auto auto 14px; }
+.request-line svg { color: var(--text-mute); }
+.usage-details .table-wrap { max-height: 405px; }
+.usage-details .card { align-self: start; }
+@media (max-width: 1100px) {
+  .kpi { padding: 13px 15px; }
+  .mini-plot, .mini-ring, .mini-bars { right: 12px; }
+  .mini-bars { width: 23%; }
+  .mini-plot { width: 29%; }
+  .pool-panel, .recent-panel { padding: 15px; }
+  .pool-line { grid-template-columns: 88px 1fr 110px 55px 50px; gap: 6px; }
+}
+@media (max-width: 610px) {
+  .pool-line { grid-template-columns: 1fr 1fr 45px; }
+  .pool-line .platform, .pool-line > span:nth-child(4) { display: none; }
+  .mini-ring, .mini-plot, .mini-bars { display: none; }
+}

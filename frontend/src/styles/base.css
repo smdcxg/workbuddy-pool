@@ -19,7 +19,12 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+  font-variant-numeric: tabular-nums;
 }
+.lucide { flex-shrink: 0; stroke-width: 1.85; }
+button:disabled { cursor: not-allowed; }
+button { -webkit-tap-highlight-color: transparent; }
+
 
 h1,
 h2,

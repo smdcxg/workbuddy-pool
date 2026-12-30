@@ -1,34 +1,31 @@
 :root {
-  /* 颜色：深黑扁平，只有语义色带饱和度 */
-  --bg: #09090b;
-  --bg-sunken: #0c0d11;
-  --panel: #15161b;
-  --panel-2: #191a20;
-  --panel-3: #1f2027;
-  --border: #26272f;
-  --border-strong: #34363f;
-  --text: #f4f4f5;
-  --text-dim: #a1a1aa;
-  --text-mute: #71717a;
+  color-scheme: dark;
+  --bg: #090e19;
+  --bg-sunken: #0d1423;
+  --panel: #111a2b;
+  --panel-2: #172236;
+  --panel-3: #202f49;
+  --border: #233048;
+  --border-strong: #344666;
+  --text: #f2f6ff;
+  --text-dim: #aab9d2;
+  --text-mute: #8799b6;
+  --primary: #6aa5ff;
+  --primary-soft: #367fff24;
+  --primary-line: #599fff6e;
+  --success: #38dfb5;
+  --success-soft: #18ce9a1b;
+  --warning: #ffbd60;
+  --warning-soft: #f59e0b1c;
+  --danger: #ff748d;
+  --danger-soft: #fb507120;
+  --violet: #a68aff;
+  --cyan: #54daff;
 
-  --primary: #3b82f6;
-  --primary-soft: rgba(59, 130, 246, 0.14);
-  --primary-line: rgba(59, 130, 246, 0.45);
-  --success: #10b981;
-  --success-soft: rgba(16, 185, 129, 0.14);
-  --warning: #f59e0b;
-  --warning-soft: rgba(245, 158, 11, 0.14);
-  --danger: #ef4444;
-  --danger-soft: rgba(239, 68, 68, 0.14);
-  --violet: #8b5cf6;
-  --cyan: #06b6d4;
+  --plat-workbuddy: #498bff;
+  --plat-qoder: #9a79ff;
+  --plat-trae: #27d6ba;
 
-  /* 平台色：跨页面保持一致 */
-  --plat-workbuddy: #3b82f6;
-  --plat-qoder: #8b5cf6;
-  --plat-trae: #10b981;
-
-  /* 间距：4 的倍数 */
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
@@ -36,30 +33,27 @@
   --sp-5: 20px;
   --sp-6: 24px;
   --sp-8: 32px;
-
-  /* 圆角 */
-  --r-sm: 8px;
-  --r: 10px;
+  --r-sm: 6px;
+  --r: 8px;
   --r-lg: 14px;
   --r-pill: 999px;
 
-  /* 字体 */
-  --font: "Inter", "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --font: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
   --fs-xs: 11px;
   --fs-sm: 12px;
   --fs: 13px;
   --fs-md: 14px;
   --fs-lg: 16px;
-  --fs-xl: 20px;
-  --fs-2xl: 26px;
-
-  /* 动效：只有三类时长，状态胶囊另见 motion.css */
+  --fs-xl: 21px;
+  --fs-2xl: 28px;
   --dur-fast: 120ms;
   --dur: 180ms;
   --dur-slow: 260ms;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
-
-  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.55);
-  --topbar-h: 52px;
+  --shadow-pop: 0 12px 32px #0006;
+  --topbar-h: 62px;
+  --page-width: 1440px;
+  --gutter: clamp(18px, 2.3vw, 34px);
+  --gap: 16px;
 }

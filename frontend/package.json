@@ -5,16 +5,21 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "icons": "node scripts/icons.mjs",
+    "test": "node --test src/lib/metrics.test.js",
+    "prebuild": "node scripts/icons.mjs",
     "build": "vite build",
     "preview": "vite preview"
   },
   "dependencies": {
     "framer-motion": "^11.18.2",
+    "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "recharts": "^2.15.4"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "@vitejs/plugin-react": "^4.3.1",
     "vite": "^5.4.0"
   }

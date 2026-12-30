@@ -24,6 +24,9 @@ export default function Modal({ open, title, onClose, size = "", children, foote
           onClick={onClose}
         >
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label={typeof title === "string" ? title : undefined}
             className={"modal-panel " + size}
             initial={{ opacity: 0, scale: 0.97, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}

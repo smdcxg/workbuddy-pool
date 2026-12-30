@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useApp } from "../lib/app-context.js";
 import { Api, openExternal } from "../lib/wails.js";
+import { Database, FolderOpen, Gift, Monitor, PanelsTopLeft, Power, ScrollText, ShieldCheck, Sparkles } from "lucide-react";
 import { copyText } from "../lib/format.js";
 
 const TABS = [
@@ -10,9 +11,10 @@ const TABS = [
   ["about", "关于"],
 ];
 
-function SwitchRow({ title, desc, on, busy, onToggle }) {
+function SwitchRow({ title, desc, on, busy, onToggle, icon: Icon }) {
   return (
-    <div className="list-row" style={{ padding: 0, borderBottom: 0 }}>
+    <div className="list-row setting-row">
+      <span className="setting-icon"><Icon size={17} /></span>
       <div className="grow">
         <div>{title}</div>
         {desc ? (
@@ -24,7 +26,7 @@ function SwitchRow({ title, desc, on, busy, onToggle }) {
       <button
         type="button"
         className={"switch" + (on ? " on" : "")}
-        aria-label={title}
+        aria-label={title} role="switch" aria-checked={!!on}
         disabled={!!busy}
         onClick={onToggle}
       />
@@ -33,7 +35,7 @@ function SwitchRow({ title, desc, on, busy, onToggle }) {
 }
 
 function GeneralTab() {
-  const { st, refresh, notify } = useApp();
+  const { st, notify, effects, changeEffects, toggleAuto, autoBusy } = useApp();
   const [autoStart, setAutoStart] = useState(false);
   const [closeToTray, setCloseToTray] = useState(false);
   const [dataDir, setDataDir] = useState("");
@@ -58,17 +60,16 @@ function GeneralTab() {
   };
 
   return (
-    <div className="stack">
+    <div className="grid grid-2 system-general">
       <div className="card">
         <div className="card-head">
           <div>
             <div className="card-title">启动与后台</div>
-            <div className="card-sub">开机自启、关闭行为与每日领取</div>
           </div>
         </div>
         <div className="stack">
           <SwitchRow
-            title="开机自动启动"
+            icon={Power} title="开机自动启动"
             desc="登录 Windows 后自动拉起网关"
             on={autoStart}
             busy={busy}
@@ -81,7 +82,7 @@ function GeneralTab() {
             }
           />
           <SwitchRow
-            title="关闭窗口时最小化到托盘"
+            icon={PanelsTopLeft} title="关闭窗口时最小化到托盘"
             desc="关闭后网关继续在后台运行"
             on={closeToTray}
             busy={busy}
@@ -93,26 +94,24 @@ function GeneralTab() {
               })
             }
           />
-          <SwitchRow
-            title="每日自动领取积分"
-            desc="每天定时为启用中的账号领取签到积分"
-            on={!!st?.autoCheckin}
-            busy={busy}
-            onToggle={() =>
-              run("checkin", async () => {
-                await Api.WorkBuddySetAutoCheckin(!st?.autoCheckin);
-                await refresh();
-                notify(!st?.autoCheckin ? "已开启每日自动领取" : "已关闭每日自动领取", "success");
-              })
-            }
-          />
+        </div>
+      </div>
+      <div className="card">
+        <div className="card-head"><div className="card-title">自动领取与显示</div></div>
+        <div className="stack">
+          <SwitchRow icon={Gift} title="每日自动领取积分"
+            desc="每天为启用的账号领取签到积分" on={st.autoCheckin}
+            busy={autoBusy} onToggle={toggleAuto} />
+          <SwitchRow icon={Sparkles} title="网关动态效果"
+            desc="显示网关悬浮、流动线路和请求脉冲"
+            on={effects} onToggle={() => changeEffects(!effects)} />
         </div>
       </div>
 
       <div className="card">
         <div className="card-head">
           <div>
-            <div className="card-title">数据目录</div>
+            <div className="card-title"><Database size={18}/>本地数据</div>
             <div className="card-sub">账号凭据、签到记录与请求日志都只存在本机</div>
           </div>
           <button
@@ -124,7 +123,7 @@ function GeneralTab() {
             }
             disabled={!!busy}
           >
-            打开目录
+            <FolderOpen size={14}/>打开目录
           </button>
         </div>
         <dl className="kv">
@@ -300,7 +299,7 @@ function CaptureTab() {
       <div className="card flush">
         <div className="card-head">
           <div>
-            <div className="card-title">桌面端</div>
+            <div className="card-title"><Monitor size={18}/>桌面端</div>
             <div className="card-sub">用带代理参数的方式启动，登录一次即可自动入池</div>
           </div>
           <button className="btn btn-ghost btn-sm" onClick={load} disabled={!!busy}>
@@ -388,7 +387,7 @@ function LogsTab() {
     <div className="card flush">
       <div className="card-head">
         <div>
-          <div className="card-title">运行日志</div>
+          <div className="card-title"><ScrollText size={18} />运行日志</div>
           <div className="card-sub">
             共 {logs?.length || 0} 条 · 显示 {filtered.length} 条（最新在前）
           </div>
@@ -469,7 +468,7 @@ function AboutTab() {
       <div className="card">
         <div className="card-head">
           <div>
-            <div className="card-title">WorkBuddyPool</div>
+            <div className="card-title"><img src="/logo-small.svg" width="24" alt="" />WorkBuddyPool</div>
             <div className="card-sub">当前版本 v{st?.version || "-"}</div>
           </div>
           <button className="btn btn-sm" onClick={check} disabled={busy}>
@@ -501,7 +500,7 @@ function AboutTab() {
       <div className="card">
         <div className="card-head">
           <div>
-            <div className="card-title">数据与隐私</div>
+            <div className="card-title"><ShieldCheck size={18}/>数据与隐私</div>
             <div className="card-sub">凭据只保存在本机，不会同步到任何服务器</div>
           </div>
         </div>
@@ -536,7 +535,7 @@ export default function System() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="page-title">系统</div>
+          <div className="page-title">系统设置</div>
           <div className="page-sub">
             v{st?.version || "-"} · {st?.accountCount ?? 0} 个账号 · 网关 {st?.running ? "运行中" : "已停止"}
           </div>
