@@ -60,7 +60,7 @@ const accounts = [
     dailyCredit: 50,
   },
   {
-    id: "t-91c3ab77d20", platform: "trae", nickname: "用户6146312032…", userId: "152328-3291", domain: "",
+    id: "t-91c3ab77d20", platform: "trae", nickname: "用户614631203220", phone: "182******05", userId: "1523284074303291", domain: "",
     proxy: "", enabled: true, hasDeviceToken: true, hasRefreshToken: true, source: "capture",
     addedAt: "2026-11-25T14:12:00+08:00", accessTTLDays: 12.0, refreshTTLDays: 30, coolingSeconds: 0,
     invalid: false, credits: 1221, baseCredits: 500, bonusCredits: 0, addonCredits: 0, benefitCredit: 721,

@@ -667,21 +667,42 @@ function extractAuthFields(text) {
   };
 }
 
-// 不校验签名，只读 JWT payload 的 sub，用来确认粘贴的令牌属于当前账号。
-function jwtSub(token) {
+function extractTraeAuth(text) {
+  const raw = (text || "").trim();
+  if (!raw) return {};
+  const jwt = raw.match(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
+  const rt = raw.match(/(?:refresh[_-]?token|refreshToken)["'\s:=]+([A-Za-z0-9._~+/=-]{20,})/i);
+  let token = jwt ? jwt[0] : "";
+  let refreshToken = rt ? rt[1] : "";
+  if (!token && !refreshToken && raw.length >= 20 && !/\s/.test(raw)) refreshToken = raw;
+  return { token, refreshToken };
+}
+
+// 不校验签名，只读 JWT payload 做归属校验。
+function decodeJwtPayload(token) {
   try {
     const t = (token || "").replace(/^bearer\s+/i, "").trim();
     const parts = t.split(".");
-    if (parts.length !== 3) return "";
+    if (parts.length !== 3) return null;
     const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
     const pad = b64 + "===".slice((b64.length + 3) % 4);
     const bin = atob(pad);
     const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-    const claims = JSON.parse(new TextDecoder().decode(bytes));
-    return claims.sub || claims.userId || claims.uid || "";
+    return JSON.parse(new TextDecoder().decode(bytes));
   } catch (e) {
-    return "";
+    return null;
   }
+}
+
+function jwtSub(token) {
+  const c = decodeJwtPayload(token);
+  return c ? c.sub || c.userId || c.uid || "" : "";
+}
+
+function traeJwtUID(token) {
+  const c = decodeJwtPayload(token);
+  if (!c) return "";
+  return (c.data && c.data.id) || c.uid || c.userId || "";
 }
 
 function ReauthModal({ acc, onClose }) {
@@ -691,6 +712,7 @@ function ReauthModal({ acc, onClose }) {
   const [refreshToken, setRefreshToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const isTrae = acc?.platform === "trae";
 
   useEffect(() => {
     if (!acc) return;
@@ -703,6 +725,39 @@ function ReauthModal({ acc, onClose }) {
 
   const submit = async () => {
     if (busy || !acc) return;
+    setErr("");
+    if (isTrae) {
+      const ex = extractTraeAuth(text);
+      const token = (ex.token || "").trim();
+      const rt = (ex.refreshToken || refreshToken).trim();
+      if (!token && !rt) {
+        setErr("请粘贴新的 Trae Token（eyJ…）或 refreshToken");
+        return;
+      }
+      const uid = token ? traeJwtUID(token) : "";
+      if (uid && acc.userId && uid !== acc.userId) {
+        setErr("粘贴的 Token 属于另一个账号（uid " + shortId(uid, 14) + "），与当前账号不一致，请确认登录的是同一个账号");
+        return;
+      }
+      setBusy(true);
+      try {
+        await Api.TraeAddAccount({
+          uid: acc.userId,
+          name: acc.nickname || "",
+          region: acc.region || "cn",
+          token,
+          refresh_token: rt,
+        });
+        await refresh();
+        notify(`已更新凭据：${acctLabel(acc)}`, "success");
+        onClose();
+      } catch (e) {
+        setErr(e?.message || String(e));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const ex = extractAuthFields(text);
     const token = (ex.token || "").trim();
     if (!token) {
@@ -715,7 +770,6 @@ function ReauthModal({ acc, onClose }) {
       return;
     }
     setBusy(true);
-    setErr("");
     try {
       await Api.WorkBuddyAddAccount({
         userId: acc.userId,
@@ -755,33 +809,45 @@ function ReauthModal({ acc, onClose }) {
     >
       <div className="stack">
         <div className="notice notice-info">
-          {acc?.phone ? `请用手机号 ${acc.phone} 重新登录 WorkBuddy，` : "请重新登录这个 WorkBuddy 账号，"}
-          从 F12 网络请求里复制 Authorization 请求头（或整段请求头）粘贴到下面。只会更新凭据并清除失效状态，代理与启用开关保持不变。
+          {isTrae
+            ? `请在 Trae CN 重新登录${acc?.phone ? `手机号 ${acc.phone} 对应的账号` : "该账号"}，复制新的 Token（eyJ…）或登录态 JSON 粘贴到下面；也可以直接在「添加账号 → 本机导入」重新导入。只会更新凭据并清除失效状态，代理与启用开关保持不变。`
+            : `${acc?.phone ? `请用手机号 ${acc.phone} 重新登录 WorkBuddy，` : "请重新登录这个 WorkBuddy 账号，"}从 F12 网络请求里复制 Authorization 请求头（或整段请求头）粘贴到下面。只会更新凭据并清除失效状态，代理与启用开关保持不变。`}
         </div>
         <div className="field">
-          <div className="field-label">新的 Authorization 或整段请求头</div>
+          <div className="field-label">{isTrae ? "新的 Trae Token 或登录态 JSON" : "新的 Authorization 或整段请求头"}</div>
           <textarea
             className="textarea"
             value={text}
-            placeholder={"Authorization: Bearer eyJ…\n或整段 F12 请求头：Authorization / X-Device-Token / X-User-Id"}
+            placeholder={
+              isTrae
+                ? "粘贴 Trae Token（eyJ…）或含 token / refreshToken 的 JSON"
+                : "Authorization: Bearer eyJ…\n或整段 F12 请求头：Authorization / X-Device-Token / X-User-Id"
+            }
             onChange={(e) => setText(e.target.value)}
           />
         </div>
-        <div className="grid grid-2">
+        {isTrae ? (
           <div className="field">
-            <div className="field-label">x-device-token（可选）</div>
-            <input
-              className="input"
-              value={deviceToken}
-              placeholder="留空则保持原值"
-              onChange={(e) => setDeviceToken(e.target.value)}
-            />
-          </div>
-          <div className="field">
-            <div className="field-label">x-refresh-token（可选）</div>
+            <div className="field-label">refreshToken（可选，粘贴的 JSON 里带则无需填）</div>
             <input className="input" value={refreshToken} onChange={(e) => setRefreshToken(e.target.value)} />
           </div>
-        </div>
+        ) : (
+          <div className="grid grid-2">
+            <div className="field">
+              <div className="field-label">x-device-token（可选）</div>
+              <input
+                className="input"
+                value={deviceToken}
+                placeholder="留空则保持原值"
+                onChange={(e) => setDeviceToken(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <div className="field-label">x-refresh-token（可选）</div>
+              <input className="input" value={refreshToken} onChange={(e) => setRefreshToken(e.target.value)} />
+            </div>
+          </div>
+        )}
         {err ? <div className="notice notice-error">{err}</div> : null}
       </div>
     </Modal>
@@ -1072,7 +1138,7 @@ export default function Accounts() {
                         ) : null}
                       </div>
                       <div className="mute mono" style={{ fontSize: "var(--fs-xs)" }}>
-                        {realNick(a.nickname) && (a.phone || a.username) ? `${a.phone || a.username} · ` : ""}
+                        {realNick(a.nickname, a.platform) && (a.phone || a.username) ? `${a.phone || a.username} · ` : ""}
                         {shortId(a.userId || a.id, 14)}
                         {a.platform === "qoder" && a.region === "intl" ? " · 国际版" : ""}
                         {a.plan ? ` · ${a.plan}` : ""}
@@ -1100,7 +1166,7 @@ export default function Accounts() {
                           <span className="tag tag-danger" title={a.creditsErr || a.checkinErr || "凭据失效，请重新粘贴 Authorization"}>
                             凭据失效
                           </span>
-                          {a.platform === "workbuddy" ? (
+                          {a.platform === "workbuddy" || a.platform === "trae" ? (
                             <button className="btn btn-sm" onClick={() => setReauthAcc(a)}>
                               重新授权
                             </button>
@@ -1138,7 +1204,7 @@ export default function Accounts() {
                         label="操作"
                         items={[
                           { label: a.active ? "取消固定" : "设为当前", onClick: () => setActive(a) },
-                          ...(a.platform === "workbuddy"
+                          ...(a.platform === "workbuddy" || a.platform === "trae"
                             ? [
                                 { label: "重新授权 / 更新凭据", onClick: () => setReauthAcc(a) },
                                 { sep: true },

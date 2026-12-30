@@ -3,15 +3,19 @@ export function shortId(id, n = 10) {
   return id.length > n ? id.slice(0, n) + "…" : id;
 }
 
-// 迁移导入时写入的占位昵称不算真实昵称，避免遮住手机号。
-export function realNick(name) {
-  return name && !/^WorkBuddy（.*）$/.test(name) ? name : "";
+// 导入/服务端自动生成的占位昵称不算真实昵称，避免遮住手机号：
+// WorkBuddy 旧迁移昵称「WorkBuddy（…）」、Trae 默认「用户<数字>」。
+export function realNick(name, platform) {
+  if (!name) return "";
+  if (/^WorkBuddy（.*）$/.test(name)) return "";
+  if (platform === "trae" && /^用户\d+$/.test(name)) return "";
+  return name;
 }
 
-// 账号展示名：自定义昵称 > 登录手机号 > 登录用户名 > 短 ID。
+// 账号展示名：自定义昵称 > 登录手机号/打码手机号 > 登录用户名/邮箱 > 短 ID。
 export function acctLabel(a) {
   if (!a) return "-";
-  return realNick(a.nickname) || a.phone || a.username || shortId(a.userId || a.id);
+  return realNick(a.nickname, a.platform) || a.phone || a.username || shortId(a.userId || a.id);
 }
 
 export function fmtCtx(n) {

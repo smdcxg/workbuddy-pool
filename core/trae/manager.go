@@ -447,8 +447,13 @@ func (m *Manager) ExportAccountJSON(id string) (string, error) {
 
 func (m *Manager) viewLocked(a Account) wb.AccountView {
 	reg := NormalizeRegion(a.Region)
+	phone, username := contactFromUserInfo(a.UserInfoJSON)
+	if username == "" {
+		username = strings.TrimSpace(a.Email)
+	}
 	v := wb.AccountView{
-		ID: a.ID, Platform: "trae", Region: reg, Nickname: a.Name, UserID: a.UID,
+		ID: a.ID, Platform: "trae", Region: reg, Nickname: a.Name,
+		Phone: phone, Username: username, UserID: a.UID,
 		Domain: domainFor(reg), Proxy: a.Proxy, Enabled: !a.Disabled,
 		HasRefreshToken: a.RefreshToken != "",
 		Source:          a.Source, AddedAt: a.AddedAt,
@@ -506,6 +511,23 @@ func (m *Manager) Views() []wb.AccountView {
 }
 
 func round1(v float64) float64 { return float64(int(v*10+0.5)) / 10 }
+
+// contactFromUserInfo 从 GetUserInfo 的缓存里取 Trae 展示用的联系信息。
+// Trae 服务端只下发打码手机号（如 182******05）和打码邮箱，但足够在列表里区分账号。
+func contactFromUserInfo(raw string) (phone, username string) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", ""
+	}
+	var u struct {
+		NonPlainTextMobile string `json:"NonPlainTextMobile"`
+		NonPlainTextEmail  string `json:"NonPlainTextEmail"`
+	}
+	if json.Unmarshal([]byte(raw), &u) != nil {
+		return "", ""
+	}
+	return strings.TrimSpace(u.NonPlainTextMobile), strings.TrimSpace(u.NonPlainTextEmail)
+}
 
 func sameDay(a, b time.Time) bool {
 	ay, am, ad := a.Date()
