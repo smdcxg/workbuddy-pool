@@ -3,6 +3,17 @@ export function shortId(id, n = 10) {
   return id.length > n ? id.slice(0, n) + "…" : id;
 }
 
+// 迁移导入时写入的占位昵称不算真实昵称，避免遮住手机号。
+export function realNick(name) {
+  return name && !/^WorkBuddy（.*）$/.test(name) ? name : "";
+}
+
+// 账号展示名：自定义昵称 > 登录手机号 > 登录用户名 > 短 ID。
+export function acctLabel(a) {
+  if (!a) return "-";
+  return realNick(a.nickname) || a.phone || a.username || shortId(a.userId || a.id);
+}
+
 export function fmtCtx(n) {
   if (!n) return "-";
   if (n >= 1000000) return (n / 1000000) + "M";

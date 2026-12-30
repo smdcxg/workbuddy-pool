@@ -148,7 +148,7 @@ func (p *Pool) CheckinStatuses(ctx context.Context) []AccountCheckin {
 			p.setCheckin(a.ID, st)
 			mu.Lock()
 			v := AccountCheckin{
-				ID: a.ID, UserID: a.UserID, Nickname: a.Nickname,
+				ID: a.ID, UserID: a.UserID, Nickname: a.DisplayName(),
 				Active: st.active, TodayCheckedIn: st.checked, StreakDays: st.streak,
 				DailyCredit: st.dailyCredit, TodayCredit: st.todayCredit,
 				TotalCredits: st.total, Error: st.err,
@@ -172,7 +172,7 @@ func (p *Pool) ClaimDaily(ctx context.Context) []ClaimResult {
 		if !a.Enabled || !a.valid() {
 			continue
 		}
-		res := ClaimResult{ID: a.ID, UserID: a.UserID, Nickname: a.Nickname, At: time.Now().Format(time.RFC3339)}
+		res := ClaimResult{ID: a.ID, UserID: a.UserID, Nickname: a.DisplayName(), At: time.Now().Format(time.RFC3339)}
 		st := p.fetchCheckin(ctx, a)
 		p.setCheckin(a.ID, st)
 		if st.err != "" {

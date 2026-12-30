@@ -5,7 +5,7 @@ import { Stagger, StaggerItem, useReducedMotion } from "../lib/motion.jsx";
 import AnimatedNumber from "../components/AnimatedNumber.jsx";
 import RequestDetailModal from "../components/RequestDetail.jsx";
 import { CHART_COLORS, ChartLegend, Donut, ModelBars, RequestsTrend, TokensTrend } from "../components/charts.jsx";
-import { fmtCost, fmtCredit, fmtTokens, fmtWhen, shortId } from "../lib/format.js";
+import { acctLabel, fmtCost, fmtCredit, fmtTokens, fmtWhen } from "../lib/format.js";
 
 const PLAT_LABEL = { workbuddy: "WorkBuddy", qoder: "Qoder", trae: "Trae CN" };
 const RANGES = [
@@ -22,7 +22,7 @@ const snapAt = (s) => {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("zh-CN", { hour12: false });
 };
 
-const acctName = (a) => a.nickname || shortId(a.userId || a.id, 12);
+const acctName = (a) => acctLabel(a);
 const acctColor = (a) => CHART_COLORS[a.platform] || CHART_COLORS.series[0];
 const acctKnown = (a) => a.credits >= 0;
 const acctHasUsed = (a) => a.quotaUsed > 0 || a.quotaTotal > 0;

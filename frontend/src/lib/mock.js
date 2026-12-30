@@ -28,7 +28,7 @@ const clock = (offsetMin) => {
 
 const accounts = [
   {
-    id: "wb-1a2b3c4d5e6f", platform: "workbuddy", nickname: "WorkBuddy (secrets.json)", userId: "92fbd34-c93a",
+    id: "wb-1a2b3c4d5e6f", platform: "workbuddy", nickname: "", phone: "18200008605", userId: "92fbd34-c93a",
     domain: "www.workbuddy.cn", proxy: "", enabled: true, hasDeviceToken: true, hasRefreshToken: true,
     source: "local", addedAt: "2026-11-01T09:00:00+08:00", accessTTLDays: 27.8, refreshTTLDays: 27.8,
     coolingSeconds: 0, invalid: false, credits: 1537.55, baseCredits: 500, bonusCredits: 0, addonCredits: 0,
@@ -36,7 +36,7 @@ const accounts = [
     todayCheckedIn: true, streakDays: 10, dailyCredit: 100,
   },
   {
-    id: "wb-2b3c4d5e6f70", platform: "workbuddy", nickname: "19ed0b…eb85", userId: "19ed0b-eb85",
+    id: "wb-2b3c4d5e6f70", platform: "workbuddy", nickname: "工作号", phone: "17600002140", userId: "19ed0b-eb85",
     domain: "www.workbuddy.cn", proxy: "http://1.2.3.4:8080", enabled: true, hasDeviceToken: true,
     hasRefreshToken: true, source: "paste", addedAt: "2026-11-20T11:20:00+08:00", accessTTLDays: 27.8,
     refreshTTLDays: 27.8, coolingSeconds: 0, invalid: false, credits: 2224.64, baseCredits: 500, bonusCredits: 0,
@@ -44,7 +44,7 @@ const accounts = [
     todayCheckedIn: true, streakDays: 8, dailyCredit: 100,
   },
   {
-    id: "wb-3c4d5e6f7081", platform: "workbuddy", nickname: "c4728c…cb5a", userId: "c4728c-cb5a",
+    id: "wb-3c4d5e6f7081", platform: "workbuddy", nickname: "", phone: "13800001149", userId: "c4728c-cb5a",
     domain: "www.workbuddy.cn", proxy: "socks5://5.6.7.8:1080", enabled: true, hasDeviceToken: false,
     hasRefreshToken: true, source: "paste", addedAt: "2026-11-22T15:40:00+08:00", accessTTLDays: 3.2,
     refreshTTLDays: 27.8, coolingSeconds: 0, invalid: false, credits: 2486.02, baseCredits: 500, bonusCredits: 0,

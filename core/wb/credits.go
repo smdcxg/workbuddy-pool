@@ -103,7 +103,7 @@ func (p *Pool) RefreshCredits(ctx context.Context) []AccountCredit {
 
 func creditToView(a Account, st creditState) AccountCredit {
 	v := AccountCredit{
-		ID: a.ID, UserID: a.UserID, Nickname: a.Nickname,
+		ID: a.ID, UserID: a.UserID, Nickname: a.DisplayName(),
 		Credits: st.credits, Base: st.base, Bonus: st.bonus, Addon: st.addon, Benefit: st.benefit,
 		Total: st.total, IsPaid: st.paid, Plan: st.plan, Error: st.err,
 	}

@@ -3,7 +3,7 @@ import { useApp } from "../lib/app-context.js";
 import { Api, openExternal } from "../lib/wails.js";
 import ActionMenu from "../components/ActionMenu.jsx";
 import Modal from "../components/Modal.jsx";
-import { copyText, fmtCredit, maskProxy, shortId } from "../lib/format.js";
+import { acctLabel, copyText, fmtCredit, maskProxy, realNick, shortId } from "../lib/format.js";
 
 const PLAT_LABEL = { workbuddy: "WorkBuddy", qoder: "Qoder", trae: "Trae CN" };
 const PLATFORMS = ["workbuddy", "qoder", "trae"];
@@ -31,7 +31,7 @@ function ImportSummary({ res }) {
       {[...added, ...updated].map((a) => (
         <div className="list-row" key={a.id}>
           {platTag(a.platform)}
-          <div className="grow truncate">{a.nickname || shortId(a.userId || a.id)}</div>
+          <div className="grow truncate">{acctLabel(a)}</div>
           <span className="mute mono">{shortId(a.id, 12)}</span>
         </div>
       ))}
@@ -574,7 +574,7 @@ function ProxyModal({ acc, onClose }) {
   return (
     <Modal
       open={!!acc}
-      title={"修改代理 · " + (acc?.nickname || shortId(acc?.id))}
+      title={"修改代理 · " + acctLabel(acc)}
       size="narrow"
       onClose={onClose}
       footer={
@@ -641,6 +641,153 @@ function ProxyModal({ acc, onClose }) {
   );
 }
 
+function extractAuthFields(text) {
+  const raw = (text || "").trim();
+  if (!raw) return {};
+  const lines = raw.split(/\r?\n/);
+  const pick = (names) => {
+    for (const line of lines) {
+      const i = line.indexOf(":");
+      if (i <= 0) continue;
+      const k = line.slice(0, i).trim().toLowerCase();
+      if (!names.includes(k)) continue;
+      const v = line.slice(i + 1).trim();
+      return v.replace(/^["']|["']$/g, "").trim();
+    }
+    return "";
+  };
+  const isHeaderBlock = lines.some((l) =>
+    /^(authorization|x-device-token|x-refresh-token|x-user-id|user-id)\s*:/i.test(l.trim())
+  );
+  if (!isHeaderBlock) return { token: raw };
+  return {
+    token: pick(["authorization"]),
+    deviceToken: pick(["x-device-token", "device-token", "devicetoken", "device_token"]),
+    refreshToken: pick(["x-refresh-token", "refresh-token", "refreshtoken", "refresh_token"]),
+  };
+}
+
+// 不校验签名，只读 JWT payload 的 sub，用来确认粘贴的令牌属于当前账号。
+function jwtSub(token) {
+  try {
+    const t = (token || "").replace(/^bearer\s+/i, "").trim();
+    const parts = t.split(".");
+    if (parts.length !== 3) return "";
+    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const pad = b64 + "===".slice((b64.length + 3) % 4);
+    const bin = atob(pad);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const claims = JSON.parse(new TextDecoder().decode(bytes));
+    return claims.sub || claims.userId || claims.uid || "";
+  } catch (e) {
+    return "";
+  }
+}
+
+function ReauthModal({ acc, onClose }) {
+  const { refresh, notify } = useApp();
+  const [text, setText] = useState("");
+  const [deviceToken, setDeviceToken] = useState("");
+  const [refreshToken, setRefreshToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    if (!acc) return;
+    setText("");
+    setDeviceToken("");
+    setRefreshToken("");
+    setErr("");
+    setBusy(false);
+  }, [acc]);
+
+  const submit = async () => {
+    if (busy || !acc) return;
+    const ex = extractAuthFields(text);
+    const token = (ex.token || "").trim();
+    if (!token) {
+      setErr("请粘贴新的 Authorization（Bearer eyJ…）或整段请求头");
+      return;
+    }
+    const sub = jwtSub(token);
+    if (sub && acc.userId && sub !== acc.userId) {
+      setErr("粘贴的令牌属于另一个账号（sub " + shortId(sub, 14) + "），与当前账号不一致，请确认登录的是同一个手机号");
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    try {
+      await Api.WorkBuddyAddAccount({
+        userId: acc.userId,
+        domain: acc.domain || "www.workbuddy.cn",
+        authorization: token,
+        deviceToken: (ex.deviceToken || deviceToken).trim(),
+        refreshToken: (ex.refreshToken || refreshToken).trim(),
+        nickname: acc.nickname || "",
+        proxy: acc.proxy || "",
+      });
+      await refresh();
+      notify(`已更新凭据：${acctLabel(acc)}`, "success");
+      onClose();
+    } catch (e) {
+      setErr(e?.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={!!acc}
+      title={"重新授权 · " + acctLabel(acc)}
+      size="wide"
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose} disabled={busy}>
+            取消
+          </button>
+          <button className="btn btn-primary" onClick={submit} disabled={busy}>
+            {busy ? "保存中…" : "更新凭据"}
+          </button>
+        </>
+      }
+    >
+      <div className="stack">
+        <div className="notice notice-info">
+          {acc?.phone ? `请用手机号 ${acc.phone} 重新登录 WorkBuddy，` : "请重新登录这个 WorkBuddy 账号，"}
+          从 F12 网络请求里复制 Authorization 请求头（或整段请求头）粘贴到下面。只会更新凭据并清除失效状态，代理与启用开关保持不变。
+        </div>
+        <div className="field">
+          <div className="field-label">新的 Authorization 或整段请求头</div>
+          <textarea
+            className="textarea"
+            value={text}
+            placeholder={"Authorization: Bearer eyJ…\n或整段 F12 请求头：Authorization / X-Device-Token / X-User-Id"}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </div>
+        <div className="grid grid-2">
+          <div className="field">
+            <div className="field-label">x-device-token（可选）</div>
+            <input
+              className="input"
+              value={deviceToken}
+              placeholder="留空则保持原值"
+              onChange={(e) => setDeviceToken(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <div className="field-label">x-refresh-token（可选）</div>
+            <input className="input" value={refreshToken} onChange={(e) => setRefreshToken(e.target.value)} />
+          </div>
+        </div>
+        {err ? <div className="notice notice-error">{err}</div> : null}
+      </div>
+    </Modal>
+  );
+}
+
 export default function Accounts() {
   const { st, refresh, notify } = useApp();
   const accounts = st?.accounts || [];
@@ -650,6 +797,7 @@ export default function Accounts() {
   const [busy, setBusy] = useState("");
   const [addOpen, setAddOpen] = useState(false);
   const [proxyAcc, setProxyAcc] = useState(null);
+  const [reauthAcc, setReauthAcc] = useState(null);
   const [delAcc, setDelAcc] = useState(null);
   const [exportBox, setExportBox] = useState(null);
 
@@ -672,7 +820,7 @@ export default function Accounts() {
       if (status === "invalid" && !a.invalid) return false;
       if (status === "unchecked" && a.todayCheckedIn) return false;
       if (!kw) return true;
-      return [a.nickname, a.userId, a.id, a.proxy].some((v) => (v || "").toLowerCase().includes(kw));
+      return [a.nickname, a.phone, a.username, a.userId, a.id, a.proxy].some((v) => (v || "").toLowerCase().includes(kw));
     });
   }, [accounts, platform, status, q]);
 
@@ -715,7 +863,7 @@ export default function Accounts() {
     act("active", async () => {
       await Api.WorkBuddySetActiveAccount(a.active ? "" : a.id);
       await refresh();
-      notify(a.active ? "已恢复自动轮询" : `已固定使用 ${a.nickname || shortId(a.id)}`, "success");
+      notify(a.active ? "已恢复自动轮询" : `已固定使用 ${acctLabel(a)}`, "success");
     });
 
   const toggleEnabled = (a) =>
@@ -727,14 +875,14 @@ export default function Accounts() {
   const exportCode = (a, includeProxy) =>
     act("export", async () => {
       const code = await Api.WorkBuddyExportAccount(a.id, includeProxy);
-      setExportBox({ title: (a.nickname || shortId(a.id)) + (includeProxy ? " · 含代理" : " · 不含代理"), code });
+      setExportBox({ title: acctLabel(a) + (includeProxy ? " · 含代理" : " · 不含代理"), code });
     });
 
   const remove = () =>
     act("delete", async () => {
       await Api.WorkBuddyDeleteAccounts([delAcc.id]);
       await refresh();
-      notify(`已删除 ${delAcc.nickname || shortId(delAcc.id)}`, "success");
+      notify(`已删除 ${acctLabel(delAcc)}`, "success");
       setDelAcc(null);
     });
 
@@ -855,7 +1003,7 @@ export default function Accounts() {
             <input
               className="input"
               style={{ width: 220 }}
-              placeholder="搜索昵称 / ID / 代理"
+              placeholder="搜索昵称 / 手机号 / ID / 代理"
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
@@ -909,8 +1057,8 @@ export default function Accounts() {
                     <td>{platTag(a.platform)}</td>
                     <td>
                       <div className="row" style={{ gap: 6, alignItems: "center" }}>
-                        <span className="truncate" title={a.nickname}>
-                          {a.nickname || shortId(a.userId || a.id)}
+                        <span className="truncate" title={acctLabel(a)}>
+                          {acctLabel(a)}
                         </span>
                         {a.active ? <span className="tag tag-primary">当前</span> : null}
                         {!a.enabled ? <span className="tag">停用</span> : null}
@@ -924,6 +1072,7 @@ export default function Accounts() {
                         ) : null}
                       </div>
                       <div className="mute mono" style={{ fontSize: "var(--fs-xs)" }}>
+                        {realNick(a.nickname) && (a.phone || a.username) ? `${a.phone || a.username} · ` : ""}
                         {shortId(a.userId || a.id, 14)}
                         {a.platform === "qoder" && a.region === "intl" ? " · 国际版" : ""}
                         {a.plan ? ` · ${a.plan}` : ""}
@@ -947,7 +1096,16 @@ export default function Accounts() {
                     </td>
                     <td>
                       {a.invalid ? (
-                        <span className="tag tag-danger">凭据失效</span>
+                        <span className="row" style={{ gap: 6, alignItems: "center" }}>
+                          <span className="tag tag-danger" title={a.creditsErr || a.checkinErr || "凭据失效，请重新粘贴 Authorization"}>
+                            凭据失效
+                          </span>
+                          {a.platform === "workbuddy" ? (
+                            <button className="btn btn-sm" onClick={() => setReauthAcc(a)}>
+                              重新授权
+                            </button>
+                          ) : null}
+                        </span>
                       ) : a.todayCheckedIn ? (
                         <span className="tag tag-success">已签到{a.streakDays ? ` · ${a.streakDays} 天` : ""}</span>
                       ) : (
@@ -980,7 +1138,12 @@ export default function Accounts() {
                         label="操作"
                         items={[
                           { label: a.active ? "取消固定" : "设为当前", onClick: () => setActive(a) },
-                          { sep: true },
+                          ...(a.platform === "workbuddy"
+                            ? [
+                                { label: "重新授权 / 更新凭据", onClick: () => setReauthAcc(a) },
+                                { sep: true },
+                              ]
+                            : [{ sep: true }]),
                           { label: "导出导入码（不含代理）", onClick: () => exportCode(a, false) },
                           { label: "导出导入码（含代理）", onClick: () => exportCode(a, true) },
                           { label: "修改代理", onClick: () => setProxyAcc(a) },
@@ -1000,6 +1163,7 @@ export default function Accounts() {
 
       <AddAccountModal open={addOpen} onClose={() => setAddOpen(false)} />
       <ProxyModal acc={proxyAcc} onClose={() => setProxyAcc(null)} />
+      <ReauthModal acc={reauthAcc} onClose={() => setReauthAcc(null)} />
 
       <Modal
         open={!!delAcc}
@@ -1019,7 +1183,7 @@ export default function Accounts() {
       >
         <div className="stack-tight">
           <div>
-            确认删除 <b>{delAcc?.nickname || shortId(delAcc?.id)}</b>？
+            确认删除 <b>{acctLabel(delAcc)}</b>？
           </div>
           <div className="notice notice-warn">账号凭据与它的签到/领取记录会一并删除，无法撤销。</div>
         </div>

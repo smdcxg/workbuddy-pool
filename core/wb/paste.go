@@ -254,19 +254,31 @@ func looksLikeToken(s string) bool {
 // 供抓号等拿不到 X-User-Id 时的兜底。
 func UIDFromToken(token string) string { return jwtUID(token) }
 
-// jwtUID 从 JWT payload 里取用户标识（uid/sub/userId/preferred_username）。
-func jwtUID(token string) string {
-	token = strings.TrimSpace(strings.TrimPrefix(token, "Bearer "))
+// jwtClaims 解析 JWT payload（不校验签名）；过期令牌同样能解出身份信息。
+func jwtClaims(token string) map[string]any {
+	token = strings.TrimSpace(token)
+	if len(token) > 7 && strings.EqualFold(token[:7], "bearer ") {
+		token = strings.TrimSpace(token[7:])
+	}
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
-		return ""
+		return nil
 	}
 	b, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
 	if err != nil {
-		return ""
+		return nil
 	}
 	var p map[string]any
 	if json.Unmarshal(b, &p) != nil {
+		return nil
+	}
+	return p
+}
+
+// jwtUID 从 JWT payload 里取用户标识（uid/sub/userId/preferred_username）。
+func jwtUID(token string) string {
+	p := jwtClaims(token)
+	if p == nil {
 		return ""
 	}
 	for _, k := range []string{"uid", "sub", "userId", "user_id", "preferred_username"} {
@@ -275,6 +287,67 @@ func jwtUID(token string) string {
 		}
 	}
 	return ""
+}
+
+func looksLikePhone(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return false
+	}
+	digits := 0
+	for i, r := range s {
+		if r >= '0' && r <= '9' {
+			digits++
+			continue
+		}
+		if r == '+' && i == 0 {
+			continue
+		}
+		return false
+	}
+	return digits >= 7 && digits <= 15
+}
+
+// tokenIdentity 从 WorkBuddy 令牌里解出手机号 / 用户名（preferred_username）。
+func tokenIdentity(token string) (phone, username string) {
+	p := jwtClaims(token)
+	if p == nil {
+		return "", ""
+	}
+	pu := ""
+	for _, k := range []string{"preferred_username", "phone_number", "phone", "username"} {
+		if s, ok := p[k].(string); ok && strings.TrimSpace(s) != "" {
+			pu = strings.TrimSpace(s)
+			break
+		}
+	}
+	if pu == "" {
+		return "", ""
+	}
+	if looksLikePhone(pu) {
+		return pu, ""
+	}
+	return "", pu
+}
+
+func (a Account) identity() (phone, username string) {
+	phone, username = tokenIdentity(a.Authorization)
+	if phone == "" && username == "" {
+		phone, username = tokenIdentity(a.RefreshToken)
+	}
+	return phone, username
+}
+
+// DisplayName 返回界面展示名：自定义昵称优先，其次登录手机号 / 用户名。
+func (a Account) DisplayName() string {
+	if n := strings.TrimSpace(a.Nickname); n != "" {
+		return n
+	}
+	phone, username := a.identity()
+	if phone != "" {
+		return phone
+	}
+	return username
 }
 
 func truncStr(s string, n int) string {

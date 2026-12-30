@@ -43,6 +43,8 @@ type AccountView struct {
 	Platform         string  `json:"platform"`
 	Region           string  `json:"region,omitempty"` // Qoder: cn / intl
 	Nickname         string  `json:"nickname"`
+	Phone            string  `json:"phone,omitempty"`    // 登录手机号（取自 JWT preferred_username）
+	Username         string  `json:"username,omitempty"` // 登录用户名（preferred_username 非手机号时）
 	UserID           string  `json:"userId"`
 	Domain           string  `json:"domain"`
 	Proxy            string  `json:"proxy"`

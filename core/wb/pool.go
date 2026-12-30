@@ -337,8 +337,10 @@ func (p *Pool) Views() []AccountView {
 		if plat == "" {
 			plat = "workbuddy"
 		}
+		phone, username := a.identity()
 		v := AccountView{
-			ID: a.ID, Platform: plat, Nickname: a.Nickname, UserID: a.UserID, Domain: a.Domain,
+			ID: a.ID, Platform: plat, Nickname: a.Nickname, Phone: phone, Username: username,
+			UserID: a.UserID, Domain: a.Domain,
 			Proxy: a.Proxy, Enabled: a.Enabled,
 			HasDeviceToken: a.DeviceToken != "", HasRefreshToken: a.RefreshToken != "",
 			Source: a.Source, AddedAt: a.AddedAt, TokenRefreshedAt: a.TokenRefreshedAt,
