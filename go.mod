@@ -1,11 +1,11 @@
 module workbuddy-pool
 
-go 1.24.0
+go 1.26.0
 
 require (
 	fyne.io/systray v1.12.2
 	github.com/wailsapp/wails/v2 v2.10.2
-	golang.org/x/sys v0.31.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
